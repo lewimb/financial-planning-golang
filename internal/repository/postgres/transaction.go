@@ -157,6 +157,23 @@ func (r *transactionRepository) GetMonthlyIncome(userID int) (float64, error) {
 	return total, err
 }
 
+// GetIncomeByPeriod totals INCOME for an explicit year/month rather than the
+// server's current month, which is what GetMonthlyIncome does. Budget plans
+// can be viewed for any period, so they need the explicit form.
+func (r *transactionRepository) GetIncomeByPeriod(userID, year, month int) (float64, error) {
+	var total float64
+	err := r.db.QueryRow(`
+		SELECT COALESCE(SUM(amount), 0)
+		FROM transactions
+		WHERE user_id = $1
+		  AND type = 'INCOME'
+		  AND deleted_at IS NULL
+		  AND EXTRACT(YEAR FROM date) = $2
+		  AND EXTRACT(MONTH FROM date) = $3
+	`, userID, year, month).Scan(&total)
+	return total, err
+}
+
 func (r *transactionRepository) GetMonthlySummary(userID int, months int) ([]domain.MonthlySummaryItem, error) {
 	if months <= 0 {
 		months = 6
