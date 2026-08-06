@@ -11,11 +11,12 @@ import (
 // --- fakes ---
 
 type fakePlanRepo struct {
-	plan        *domain.BudgetPlan
-	items       []domain.BudgetPlanItem
-	activated   bool
-	syncedItems []domain.BudgetPlanItem
-	getByIDErr  error
+	plan         *domain.BudgetPlan
+	items        []domain.BudgetPlanItem
+	activated    bool
+	syncedItems  []domain.BudgetPlanItem
+	syncedPlanID int
+	getByIDErr   error
 }
 
 func (f *fakePlanRepo) GetByPeriod(userID, year, month int) (*domain.BudgetPlan, error) {
@@ -64,7 +65,8 @@ func (f *fakePlanRepo) Activate(planID int) error {
 	return nil
 }
 
-func (f *fakePlanRepo) SyncToBudgets(userID int, items []domain.BudgetPlanItem) error {
+func (f *fakePlanRepo) SyncToBudgets(userID, planID int, items []domain.BudgetPlanItem) error {
+	f.syncedPlanID = planID
 	f.syncedItems = items
 	return nil
 }
@@ -162,6 +164,11 @@ func TestActivateSucceedsWhenBalancedAndSyncsBudgets(t *testing.T) {
 	}
 	if len(planRepo.syncedItems) != 2 {
 		t.Fatalf("want 2 synced budgets, got %d", len(planRepo.syncedItems))
+	}
+	// The plan id has to reach the repository, or the sync cannot tell which
+	// budget rows it owns and stale ones are never cleaned up.
+	if planRepo.syncedPlanID != 1 {
+		t.Errorf("syncedPlanID = %d, want 1", planRepo.syncedPlanID)
 	}
 }
 

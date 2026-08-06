@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"database/sql"
+	"strings"
 
 	"github.com/financial-planning/internal/domain"
 )
@@ -132,16 +133,24 @@ func (r *budgetPlanRepository) Activate(planID int) error {
 
 // SyncToBudgets writes each plan item into the legacy budgets table as a
 // MONTHLY budget, so the existing usage/alert/notification machinery keeps
-// working unchanged. Categories present in budgets but absent from the plan
-// are left alone: the user may have created those by hand on the old page.
-func (r *budgetPlanRepository) SyncToBudgets(userID int, items []domain.BudgetPlanItem) error {
+// working unchanged, then removes the rows this plan created for posts the
+// user has since deleted.
+//
+// Ownership rule: budget_plan_id is stamped only on rows this sync INSERTs.
+// A budget that already existed keeps budget_plan_id NULL — the plan updates
+// its limit but never claims it, so the plan can never delete a budget the
+// user created by hand on the old Budget page.
+func (r *budgetPlanRepository) SyncToBudgets(userID, planID int, items []domain.BudgetPlanItem) error {
 	tx, err := r.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
+	categories := make([]string, 0, len(items))
 	for _, it := range items {
+		categories = append(categories, it.Category)
+
 		res, err := tx.Exec(`
 			UPDATE budgets
 			SET limit_amount = $1, updated_at = now()
@@ -156,13 +165,52 @@ func (r *budgetPlanRepository) SyncToBudgets(userID int, items []domain.BudgetPl
 		}
 		if n == 0 {
 			if _, err := tx.Exec(`
-				INSERT INTO budgets (user_id, category, period, month, year, limit_amount, alert_threshold)
-				VALUES ($1, $2, 'MONTHLY', NULL, NULL, $3, 80)
-			`, userID, it.Category, it.Amount); err != nil {
+				INSERT INTO budgets (user_id, category, period, month, year, limit_amount, alert_threshold, budget_plan_id)
+				VALUES ($1, $2, 'MONTHLY', NULL, NULL, $3, 80, $4)
+			`, userID, it.Category, it.Amount, planID); err != nil {
 				return err
 			}
 		}
 	}
 
+	// Soft-delete what this plan created and no longer wants. Scoped by
+	// budget_plan_id, so hand-made budgets (NULL) and other plans' budgets
+	// are both out of reach. pq.Array is avoided to stay on database/sql
+	// without adding a driver-specific dependency.
+	if _, err := tx.Exec(`
+		UPDATE budgets
+		SET deleted_at = now()
+		WHERE user_id = $1
+		  AND budget_plan_id = $2
+		  AND period = 'MONTHLY'
+		  AND deleted_at IS NULL
+		  AND NOT (category = ANY($3))
+	`, userID, planID, categoriesLiteral(categories)); err != nil {
+		return err
+	}
+
 	return tx.Commit()
+}
+
+// categoriesLiteral renders a Postgres text[] literal. Escapes backslashes and
+// double quotes so a category like `Makan "spesial"` cannot break the array or
+// smuggle in extra elements.
+func categoriesLiteral(categories []string) string {
+	var b strings.Builder
+	b.WriteByte('{')
+	for i, c := range categories {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteByte('"')
+		for _, r := range c {
+			if r == '\\' || r == '"' {
+				b.WriteByte('\\')
+			}
+			b.WriteRune(r)
+		}
+		b.WriteByte('"')
+	}
+	b.WriteByte('}')
+	return b.String()
 }

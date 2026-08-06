@@ -78,8 +78,9 @@ type BudgetPlanRepository interface {
 	ReplaceItems(planID int, items []BudgetPlanItemInput) error
 	Activate(planID int) error
 	// SyncToBudgets upserts one row into the legacy budgets table per plan
-	// item. It lives here rather than on BudgetRepository because that
-	// interface has no upsert and widening it would ripple through the
-	// existing budget handlers.
-	SyncToBudgets(userID int, items []BudgetPlanItem) error
+	// item, and soft-deletes rows this same plan created for posts that have
+	// since been removed. It lives here rather than on BudgetRepository
+	// because that interface has no upsert and widening it would ripple
+	// through the existing budget handlers.
+	SyncToBudgets(userID, planID int, items []BudgetPlanItem) error
 }

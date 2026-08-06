@@ -173,7 +173,7 @@ func (uc *BudgetPlanUseCase) Activate(userID, planID int) error {
 		log.Printf("budget_plan: Activate planID=%d: %v", plan.ID, err)
 		return err
 	}
-	if err := uc.planRepo.SyncToBudgets(userID, resp.Items); err != nil {
+	if err := uc.planRepo.SyncToBudgets(userID, plan.ID, resp.Items); err != nil {
 		log.Printf("budget_plan: SyncToBudgets planID=%d: %v", plan.ID, err)
 		return err
 	}
