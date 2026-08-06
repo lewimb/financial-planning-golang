@@ -19,6 +19,7 @@ const (
 	insightsTimeout       = 10 * time.Second
 	forecastStartTimeout  = 5 * time.Second
 	forecastStatusTimeout = 5 * time.Second
+	zbbSuggestTimeout     = 15 * time.Second
 )
 
 // Client is an HTTP client for the ML service.
@@ -105,6 +106,20 @@ func (c *Client) Insights(transactions []Transaction) (*InsightsResponse, error)
 
 	var result InsightsResponse
 	if err := c.post(ctx, "/insights", transactions, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// ZBBSuggest calls POST /zbb/suggest with a 15 s timeout. The endpoint runs
+// Prophet, so it needs more headroom than /analysis but far less than the
+// 60 s full forecast.
+func (c *Client) ZBBSuggest(req ZBBSuggestRequest) (*ZBBSuggestResponse, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), zbbSuggestTimeout)
+	defer cancel()
+
+	var result ZBBSuggestResponse
+	if err := c.post(ctx, "/zbb/suggest", req, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil

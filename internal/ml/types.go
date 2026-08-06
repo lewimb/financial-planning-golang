@@ -61,6 +61,29 @@ type ForecastJobResponse struct {
 	JobID string `json:"job_id"`
 }
 
+// ZBBSuggestRequest mirrors POST /zbb/suggest on the ML service.
+type ZBBSuggestRequest struct {
+	Transactions  []Transaction `json:"transactions"`
+	Income        float64       `json:"income"`
+	FixedExpenses float64       `json:"fixed_expenses"`
+}
+
+// ZBBItem is one suggested allocation bucket.
+type ZBBItem struct {
+	Category  string `json:"category"`
+	Kind      string `json:"kind"` // NEEDS | WANTS | SAVINGS | DEBT
+	Amount    int64  `json:"amount"`
+	Rationale string `json:"rationale"`
+}
+
+// ZBBSuggestResponse mirrors the /zbb/suggest response.
+// Method is HISTORICAL_PROPHET | COLD_START_503020 | INCOME_BELOW_NEEDS.
+type ZBBSuggestResponse struct {
+	Items  []ZBBItem `json:"items"`
+	Total  int64     `json:"total"`
+	Method string    `json:"method"`
+}
+
 // ForecastStatusResponse mirrors GET /forecast/status/{job_id} on the ML service.
 type ForecastStatusResponse struct {
 	JobID  string           `json:"job_id"`
