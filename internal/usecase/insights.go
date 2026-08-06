@@ -49,13 +49,11 @@ func (uc *InsightsUseCase) GetFinancialHealth(userID int) (*FinancialHealthRespo
 		log.Printf("insights: GetFinancialHealth tx userID=%d: %v", userID, err)
 		return nil, err
 	}
-
-	var savingsRate float64
+	var monthlyIncome, monthlyExpense float64
 	if len(summary) > 0 {
 		s := summary[len(summary)-1]
-		if s.Income > 0 {
-			savingsRate = (s.Income - s.Expense) / s.Income
-		}
+		monthlyIncome = s.Income
+		monthlyExpense = s.Expense
 	}
 
 	usage, err := uc.budgetRepo.GetUsage(userID, month, year)
@@ -63,51 +61,26 @@ func (uc *InsightsUseCase) GetFinancialHealth(userID int) (*FinancialHealthRespo
 		log.Printf("insights: GetFinancialHealth budget userID=%d: %v", userID, err)
 		return nil, err
 	}
-	budgetAdherence := 1.0
-	if len(usage) > 0 {
-		safe := 0
-		for _, u := range usage {
-			if u.Status != "EXCEEDED" {
-				safe++
-			}
-		}
-		budgetAdherence = float64(safe) / float64(len(usage))
-	}
 
-	goals, err := uc.goalRepo.GetAll(userID, false)
+	// active-only: a stale, expired goal shouldn't permanently drag down a
+	// "current" health score.
+	goals, err := uc.goalRepo.GetAll(userID, true)
 	if err != nil {
 		log.Printf("insights: GetFinancialHealth goals userID=%d: %v", userID, err)
 		return nil, err
 	}
-	goalProgress := 1.0
-	if len(goals) > 0 {
-		var total float64
-		for _, g := range goals {
-			if g.TargetAmount > 0 {
-				p := float64(g.CurrentAmount) / float64(g.TargetAmount)
-				if p > 1 {
-					p = 1
-				}
-				total += p
-			}
-		}
-		goalProgress = total / float64(len(goals))
-	}
 
-	savingsScore := math.Min(savingsRate/0.20*40, 40)
-	budgetScore := budgetAdherence * 30
-	goalScore := goalProgress * 30
-	score := int(math.Round(savingsScore + budgetScore + goalScore))
-
+	c := computeHealthComponents(monthlyIncome, monthlyExpense, usage, goals)
+	score := int(math.Round(c.Score))
 	rating := scoreRating(score)
 
 	return &FinancialHealthResponse{
 		Score:  score,
 		Rating: rating,
 		Components: FinancialHealthComponents{
-			SavingsRate:     math.Round(savingsRate*1000) / 1000,
-			BudgetAdherence: math.Round(budgetAdherence*1000) / 1000,
-			GoalProgress:    math.Round(goalProgress*1000) / 1000,
+			SavingsRate:     math.Round(c.SavingsRate/100*1000) / 1000,
+			BudgetAdherence: math.Round(c.BudgetAdherence/100*1000) / 1000,
+			GoalProgress:    math.Round(c.GoalProgress/100*1000) / 1000,
 		},
 		Trend:          "stable",
 		LastCalculated: time.Now().UTC().Truncate(24 * time.Hour),
@@ -116,14 +89,14 @@ func (uc *InsightsUseCase) GetFinancialHealth(userID int) (*FinancialHealthRespo
 
 func scoreRating(score int) string {
 	switch {
-	case score <= 40:
-		return "Poor"
-	case score <= 60:
-		return "Fair"
-	case score <= 80:
-		return "Good"
-	default:
+	case score >= 80:
 		return "Excellent"
+	case score >= 60:
+		return "Good"
+	case score >= 40:
+		return "Fair"
+	default:
+		return "Poor"
 	}
 }
 
