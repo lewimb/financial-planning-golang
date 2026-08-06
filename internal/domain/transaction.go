@@ -60,6 +60,7 @@ type TransactionRepository interface {
 	GetMonthlyExpenses(userID int) (float64, error)
 	GetMonthlyIncome(userID int) (float64, error)
 	GetNetSavings(userID int) (float64, error)
+	GetIncomeByPeriod(userID, year, month int) (float64, error)
 	GetMonthlySummary(userID int, months int) ([]MonthlySummaryItem, error)
 	GetYearlySummary(userID, year int) ([]MonthlySummaryItem, error)
 	GetCategoryBreakdownDetailed(userID, month, year int) ([]CategoryBreakdownItem, error)
