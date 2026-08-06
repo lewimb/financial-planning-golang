@@ -20,6 +20,7 @@ type Deps struct {
 	ActivityLogUC      *usecase.ActivityLogUseCase
 	ReportsUC          *usecase.ReportsUseCase
 	InsightsUC         *usecase.InsightsUseCase
+	BudgetPlanUC       *usecase.BudgetPlanUseCase
 }
 
 func Setup(r *gin.Engine, deps Deps) {
@@ -51,6 +52,13 @@ func Setup(r *gin.Engine, deps Deps) {
 	api.GET("/budgets/:id", bH.GetByID)
 	api.PUT("/budgets/:id", bH.Update)
 	api.DELETE("/budgets/:id", bH.Delete)
+
+	bpH := handler.NewBudgetPlanHandler(deps.BudgetPlanUC)
+	api.GET("/budget-plans/:year/:month", bpH.Get)
+	api.POST("/budget-plans", bpH.Create)
+	api.PUT("/budget-plans/:id/items", bpH.ReplaceItems)
+	api.POST("/budget-plans/:id/activate", bpH.Activate)
+	api.POST("/budget-plans/:id/suggest", bpH.Suggest)
 
 	gH := handler.NewGoalHandler(deps.GoalUC)
 	api.GET("/goals", gH.GetAll)

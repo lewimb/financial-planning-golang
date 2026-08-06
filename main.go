@@ -98,29 +98,31 @@ func main() {
 	defer db.Close()
 
 	// repositories
-	userRepo     := postgres.NewUserRepository(db)
-	txRepo       := postgres.NewTransactionRepository(db)
-	budgetRepo   := postgres.NewBudgetRepository(db)
-	goalRepo     := postgres.NewGoalRepository(db)
-	aiLogRepo    := postgres.NewAiLogRepository(db)
-	profileRepo  := postgres.NewFinancialProfileRepository(db)
-	notifRepo    := postgres.NewNotificationRepository(db)
+	userRepo := postgres.NewUserRepository(db)
+	txRepo := postgres.NewTransactionRepository(db)
+	budgetRepo := postgres.NewBudgetRepository(db)
+	goalRepo := postgres.NewGoalRepository(db)
+	aiLogRepo := postgres.NewAiLogRepository(db)
+	profileRepo := postgres.NewFinancialProfileRepository(db)
+	notifRepo := postgres.NewNotificationRepository(db)
 	activityRepo := postgres.NewActivityLogRepository(db)
+	planRepo := postgres.NewBudgetPlanRepository(db)
 
 	// use cases
-	userUC        := usecase.NewUserUseCase(userRepo)
-	txUC          := usecase.NewTransactionUseCase(txRepo, activityRepo)
-	budgetUC      := usecase.NewBudgetUseCase(budgetRepo)
-	goalUC        := usecase.NewGoalUseCase(goalRepo, txRepo)
-	dashboardUC   := usecase.NewDashboardUseCase(txRepo, budgetRepo, goalRepo)
-	chatUC        := usecase.NewChatUseCase(txRepo, budgetRepo, goalRepo, aiLogRepo, profileRepo, gemini)
-	mlClient      := ml.NewClient()
-	mlUC          := usecase.NewMLUseCase(txRepo, mlClient)
-	profileUC     := usecase.NewFinancialProfileUseCase(profileRepo)
-	notifUC       := usecase.NewNotificationUseCase(notifRepo, budgetRepo)
+	userUC := usecase.NewUserUseCase(userRepo)
+	txUC := usecase.NewTransactionUseCase(txRepo, activityRepo)
+	budgetUC := usecase.NewBudgetUseCase(budgetRepo)
+	goalUC := usecase.NewGoalUseCase(goalRepo, txRepo)
+	dashboardUC := usecase.NewDashboardUseCase(txRepo, budgetRepo, goalRepo)
+	chatUC := usecase.NewChatUseCase(txRepo, budgetRepo, goalRepo, aiLogRepo, profileRepo, gemini)
+	mlClient := ml.NewClient()
+	mlUC := usecase.NewMLUseCase(txRepo, mlClient)
+	profileUC := usecase.NewFinancialProfileUseCase(profileRepo)
+	notifUC := usecase.NewNotificationUseCase(notifRepo, budgetRepo)
 	activityLogUC := usecase.NewActivityLogUseCase(activityRepo)
-	reportsUC     := usecase.NewReportsUseCase(txRepo, budgetRepo, goalRepo)
-	insightsUC    := usecase.NewInsightsUseCase(txRepo, budgetRepo, goalRepo)
+	reportsUC := usecase.NewReportsUseCase(txRepo, budgetRepo, goalRepo)
+	insightsUC := usecase.NewInsightsUseCase(txRepo, budgetRepo, goalRepo)
+	budgetPlanUC := usecase.NewBudgetPlanUseCase(planRepo, txRepo, profileRepo, mlClient, gemini)
 
 	// delivery
 	r := gin.New()
@@ -140,6 +142,7 @@ func main() {
 		ActivityLogUC:      activityLogUC,
 		ReportsUC:          reportsUC,
 		InsightsUC:         insightsUC,
+		BudgetPlanUC:       budgetPlanUC,
 	})
 
 	fmt.Println("Server is running on port 8080")
