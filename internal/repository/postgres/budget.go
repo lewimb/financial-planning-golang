@@ -31,7 +31,6 @@ func (r *budgetRepository) GetAll(userID int, category, month, year string) ([]d
 		// this filter; only YEARLY budgets are scoped to a specific year.
 		query += fmt.Sprintf(" AND (period = 'MONTHLY' OR year = $%d)", idx)
 		args = append(args, year)
-		idx++
 	}
 	// month is intentionally not filterable here: MONTHLY budgets recur (no
 	// stored month), and YEARLY budgets never had one either — every row's
