@@ -46,11 +46,12 @@ DB_PASSWORD=postgres
 DB_NAME=financial_planning
 DB_HOST=localhost
 DB_PORT=5432
-SECRET_KEY=<jwt-signing-secret>
+SECRET_KEY=<jwt-signing-secret, at least 32 chars: openssl rand -base64 48>
 GEMINI_API_KEY=<gemini-api-key>
 CORS_ORIGIN=http://localhost:5173
 ```
 
+`SECRET_KEY` must be at least 32 characters or the server refuses to start (`checkSecret` in `main.go`): golang-jwt v5 signs with an empty key, so a missing secret would make every token forgeable.
 `GEMINI_API_KEY` is used by `ChatUseCase` to call the Gemini REST API for the AI chatbot endpoint.
 `CORS_ORIGIN` sets the `Access-Control-Allow-Origin` header (defaults to `http://localhost:5173`).
 `ENABLE_SWAGGER=false` turns off the Swagger UI at `/swagger` (on by default; turn it off in production).
@@ -143,6 +144,11 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 - The JWT carries a 1-hour `exp` claim (`utils/jwt.go`); an expired token is a 401.
 - Login and register share a per-IP limit of 10 requests a minute (`middleware.RateLimit`). Login also refuses an email after 5 failed attempts in 15 minutes (`UserUseCase`), until the window ends or a login succeeds. Both answer 429 with `reason: rate_limited`. Wrong credentials are 401.
 - Forecast jobs (`/ml/forecast/start`, `/ml/forecast/status/:job_id`) are pollable only by the user who started them; `MLUseCase` keeps job owners in memory for an hour.
+
+## Server Limits
+
+- `main.go` runs an `http.Server` with timeouts (10 s headers, 30 s body, 2 min response, 2 min idle). The write timeout must outlast the slowest response, a 60 s forecast or a chat stream.
+- Request bodies are capped at 1 MB (`middleware.MaxBodySize`): a larger declared body is a 413.
 
 ## Database Access
 

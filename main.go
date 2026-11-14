@@ -6,12 +6,14 @@ import (
 	_ "embed"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	delivery "github.com/financial-planning/internal/delivery/http"
 	"github.com/financial-planning/internal/delivery/http/handler"
+	"github.com/financial-planning/internal/delivery/http/middleware"
 	"github.com/financial-planning/internal/ml"
 	"github.com/financial-planning/internal/repository/postgres"
 	"github.com/financial-planning/internal/usecase"
@@ -19,6 +21,20 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 )
+
+// minSecretLen guards the JWT signing key. golang-jwt v5 signs and verifies
+// with an empty key, so an unset SECRET_KEY would let anyone forge a token
+// for any user, and a short one can be brute-forced offline from any token
+// a client has seen.
+const minSecretLen = 32
+
+// checkSecret refuses a JWT signing key too short to be safe, including none.
+func checkSecret(secret string) error {
+	if len(secret) < minSecretLen {
+		return fmt.Errorf("SECRET_KEY must be at least %d characters (got %d); generate one with: openssl rand -base64 48", minSecretLen, len(secret))
+	}
+	return nil
+}
 
 // openAPISpec is the API contract, served with Swagger UI at /swagger.
 //
@@ -95,6 +111,9 @@ func main() {
 	if err := godotenv.Load(); err != nil {
 		log.Printf("warning: .env file not loaded: %v", err)
 	}
+	if err := checkSecret(os.Getenv("SECRET_KEY")); err != nil {
+		log.Fatal(err)
+	}
 
 	ctx := context.Background()
 
@@ -152,6 +171,9 @@ func main() {
 		log.Fatalf("TRUSTED_PROXIES: %v", err)
 	}
 	r.Use(gin.CustomRecovery(handler.RecoverPanic))
+	// 1 MB: the largest legitimate body, a 500-row import, is well under
+	// 100 KB.
+	r.Use(middleware.MaxBodySize(1 << 20))
 	r.Use(corsMiddleware())
 	r.Use(skipOptionsLogger())
 	// Swagger UI is on unless ENABLE_SWAGGER=false (e.g. in production).
@@ -181,6 +203,22 @@ func main() {
 	// starts. Hourly is plenty: the only lag is the first hour of a month.
 	go budgetPlanUC.RunApplyLoop(ctx, time.Hour)
 
-	fmt.Println("Server is running on port 8080")
-	r.Run()
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	// r.Run() starts a server with no timeouts, so a client sending headers
+	// or a body very slowly holds a connection (and goroutine) forever.
+	// WriteTimeout bounds a whole response: it must outlast the slowest
+	// legitimate one, a 60 s forecast or a long chat stream.
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      2 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
+	}
+	fmt.Println("Server is running on port " + port)
+	log.Fatal(srv.ListenAndServe())
 }

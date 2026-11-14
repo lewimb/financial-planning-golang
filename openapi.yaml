@@ -28,6 +28,7 @@ info:
     Status codes: 201 when a request creates one resource (returned in `data`),
     202 when work continues after the response, 200 otherwise.
     All JSON keys are snake_case.
+    Request bodies over 1 MB are refused with 413.
 
 servers:
   - url: /

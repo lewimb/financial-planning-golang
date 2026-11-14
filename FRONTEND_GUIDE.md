@@ -789,6 +789,7 @@ Frontend receives structured JSON
 | `401` | Not authenticated — redirect to login |
 | `404` | Resource not found (or profile not set up) |
 | `409` | Conflict — duplicate resource |
+| `413` | Request body over 1 MB |
 | `429` | Rate limited (`reason: rate_limited`) — wait the `Retry-After` seconds. Login and register allow 10 requests a minute per IP; login locks an email for 15 minutes after 5 failed attempts |
 | `500` | Server error — body is always `{ "error": "internal server error" }` |
 | `503` | External service (Gemini / ML) unavailable — show feature-specific fallback; `reason` says why |
