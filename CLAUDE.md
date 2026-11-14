@@ -175,7 +175,7 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 
 - **Dashboard** — `GET /dashboard` aggregates current month income + expense, all-time net savings, budget status counts for current month, and all active goals. No query params needed — uses server-side `time.Now()`.
 
-- **AI Chatbot** — `POST /chat` body: `{"message": "your question"}`. The use case fetches the user's current financial data, builds a context prompt, and calls the Gemini REST API (`gemini-2.0-flash`). Returns 503 if `GEMINI_API_KEY` is not set. Responds in the language the user writes in.
+- **AI Chatbot** — `POST /chat` body: `{"message": "your question"}`. `ChatUseCase.buildPrompt` (shared by `/chat` and `/chat/stream`) gives the model this month's income, spending and net savings, spending by category, every budget's usage and status, and active goals with progress, plus the financial profile, whose "Fixed Expenses" it flags as self-reported rather than a spending category. Each lookup is best-effort: a failure drops that section. It then calls the Gemini REST API (`gemini-2.0-flash`). Returns 503 if `GEMINI_API_KEY` is not set. Responds in the language the user writes in.
 
 ## Response Envelope
 

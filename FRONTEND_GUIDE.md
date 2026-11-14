@@ -692,28 +692,24 @@ GET /api/auth/v1/ml/insights?year=2026&month=05
 ```
 
 ```json
-// Response — with spike detected
+// data — a list of insight cards, ready to render
 {
-  "top_category": "food",
-  "category_breakdown": {
-    "food": 43.8,
-    "transport": 28.1,
-    "utilities": 28.1
-  },
-  "spike_category": "food"
+  "insights": [
+    { "type": "top_category", "title": "Top Spending: Food",
+      "description": "Food accounts for 43.8% of your total spending.", "status": "info" },
+    { "type": "category_breakdown", "title": "Spending Breakdown",
+      "description": "Food 43.8%, Transport 28.1%, Utilities 28.1%", "status": "info" },
+    { "type": "spending_spike", "title": "Spending Spike: Food",
+      "description": "Unusually high spending detected in Food this period.", "status": "warning" }
+  ]
 }
 
-// Response — no data
-{
-  "top_category": null,
-  "category_breakdown": {},
-  "spike_category": null
-}
+// data — no spending in the period
+{ "insights": [] }
 ```
 
-`category_breakdown` values are percentages summing to ~100.  
-`spike_category` = category with a statistically unusual single-day spike (z-score > 2.0). Null if no spike or if any category has fewer than 2 days of data.  
-`top_category` and `spike_category` are nullable — always null-check before rendering.
+`type` is `top_category`, `category_breakdown` or `spending_spike`; `status` is `info`, `warning` or `success` (use it for the card's colour).
+`top_category` and `category_breakdown` come together whenever there is spending; `spending_spike` appears only when one category had a day far above its usual (z-score over 2).
 
 ---
 
