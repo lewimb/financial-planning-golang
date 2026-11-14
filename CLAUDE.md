@@ -29,6 +29,9 @@ go build -o ./tmp/main.exe .
 
 # Run tests
 go test ./...
+
+# Also run repository tests against a real, migrated throwaway database
+TEST_DATABASE_URL=postgres://user:pass@localhost:5432/fp_test?sslmode=disable go test ./internal/repository/postgres/
 ```
 
 ## Environment Setup
@@ -118,6 +121,11 @@ chatUC      := usecase.NewChatUseCase(txRepo, budgetRepo, goalRepo)
 | PATCH | `/api/auth/v1/goals/contribute` | JWT | Set goal current_amount, auto-completes if >= target |
 | GET | `/api/auth/v1/dashboard` | JWT | Aggregated dashboard: income, expense, savings, budget summary, goals |
 | POST | `/api/auth/v1/chat` | JWT | AI chatbot — ask questions about your finances |
+| GET | `/api/auth/v1/budget-plans/:year/:month` | JWT | Get a month's zero-based budget plan with derived totals |
+| POST | `/api/auth/v1/budget-plans` | JWT | Create a plan for `{year, month}` (needs a financial profile with income) |
+| PUT | `/api/auth/v1/budget-plans/:id/items` | JWT | Replace the plan's item set; returns the plan to DRAFT |
+| POST | `/api/auth/v1/budget-plans/:id/activate` | JWT | Enforce the ZBB rule and activate; writes budgets if the plan is for the current month |
+| POST | `/api/auth/v1/budget-plans/:id/suggest` | JWT | ML-computed allocation + Gemini narrative (nothing is saved) |
 
 CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localhost:5173` in `main.go`).
 
@@ -133,7 +141,7 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 - Raw SQL only (no ORM). PostgreSQL placeholders are `$1`, `$2`, etc.
 - Soft deletes via `deleted_at` timestamp on `users`, `transactions`, `budgets`. Goals use hard deletes.
 - All queries filter `WHERE deleted_at IS NULL` for soft-deleted entities.
-- No SQL transactions — multi-step operations execute queries independently.
+- No SQL transactions by default — multi-step operations execute queries independently. Exception: the budget plan repository (`ReplaceItems`, `Activate`, `Apply`) uses `db.Begin()`, because a ZBB item set and its sync to `budgets` are only valid as a whole.
 
 ## Domain Notes
 
@@ -142,6 +150,8 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 - **Budgets** — `period` must be `MONTHLY` or `YEARLY`. `alert_threshold` defaults to 80 (%). Usage endpoint (`GET /budgets/usage`) compares current month spending to the previous month and returns `SAFE` / `WARNING` / `EXCEEDED` based on `alert_threshold`. Update uses `NULLIF` so zero values mean "no change".
 
 - **Goals** — `PATCH /goals/contribute` body: `{"goal_id": N, "contribution": M}`. `contribution` sets `current_amount` directly (not an increment). Use case validates `contribution <= net_savings` by querying the transaction repository. Auto-sets status to `COMPLETED` when `current_amount >= target_amount`. `GoalUseCase` injects `TransactionRepository` to avoid cross-domain SQL.
+
+- **Budget Plans (ZBB)** — one plan per user per month (`budget_plans` + `budget_plan_items`). `Activate` rejects a plan unless allocations equal base income + extra income booked that month (`ErrUnbalanced` / `ErrOverAllocated` → 400). Activated plans are copied into the recurring MONTHLY `budgets` rows, which have no month, so **only the current month's plan writes to them**: a plan for a later month stays ACTIVE with `applied_at = NULL` until `ApplyDuePlans` (hourly goroutine started in `main.go`) applies it when that month begins; a past month's plan never writes. Budgets created by a plan carry `budget_plan_id`; hand-made budgets (NULL) get their limit updated but are never deleted by a sync. Categories match case-insensitively. Item amounts are capped at `math.MaxInt32` because `budgets.limit_amount` is INTEGER.
 
 - **Dashboard** — `GET /dashboard` aggregates current month income + expense, all-time net savings, budget status counts for current month, and all active goals. No query params needed — uses server-side `time.Now()`.
 
@@ -155,4 +165,4 @@ Defined in `internal/domain/errors.go`:
 - `ErrUnauthorized` → 401
 - `ErrInvalidInput` → 400
 
-Use case-specific errors: `usecase.ErrUserExists`, `usecase.ErrInvalidCredentials`, `usecase.ErrChatUnavailable`.
+Use case-specific errors: `usecase.ErrUserExists`, `usecase.ErrInvalidCredentials`, `usecase.ErrChatUnavailable`, `usecase.ErrUnbalanced`, `usecase.ErrOverAllocated`, `usecase.ErrProfileIncomplete`.
