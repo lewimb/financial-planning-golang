@@ -328,6 +328,7 @@ func (uc *BudgetPlanUseCase) Suggest(ctx context.Context, userID, planID int) (*
 		Transactions:  mlTxs,
 		Income:        float64(available),
 		FixedExpenses: fixed,
+		Today:         uc.now().Format("2006-01-02"),
 	})
 	if err != nil {
 		log.Printf("budget_plan: ZBBSuggest userID=%d: %v", userID, err)

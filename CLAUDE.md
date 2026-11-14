@@ -55,6 +55,7 @@ CORS_ORIGIN=http://localhost:5173
 `GEMINI_API_KEY` is used by `ChatUseCase` to call the Gemini REST API for the AI chatbot endpoint.
 `CORS_ORIGIN` sets the `Access-Control-Allow-Origin` header (defaults to `http://localhost:5173`).
 `ENABLE_SWAGGER=false` turns off the Swagger UI at `/swagger` (on by default; turn it off in production).
+`APP_TIMEZONE` (default `Asia/Jakarta`) is the app's calendar: `main.go` sets `time.Local` to it at startup, so "today", "this month", recurring due dates, daily notification checks and the dates sent to the ML service are local dates even on a UTC server.
 `TRUSTED_PROXIES` (comma-separated IPs/CIDRs) lists reverse proxies whose `X-Forwarded-For` is believed. Unset means none: the TCP peer is the client IP, which the login rate limit keys on. Set it when running behind a proxy, or every client shares the proxy's IP.
 
 Database migrations in `db/migrations/` use golang-migrate format (`NNNNN_desc.up.sql` / `.down.sql`). Run them manually or wire up the migrate CLI.

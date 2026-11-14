@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	_ "time/tzdata" // embed the zone database: minimal containers ship none
 
 	delivery "github.com/financial-planning/internal/delivery/http"
 	"github.com/financial-planning/internal/delivery/http/handler"
@@ -27,6 +28,21 @@ import (
 // for any user, and a short one can be brute-forced offline from any token
 // a client has seen.
 const minSecretLen = 32
+
+// defaultTimezone is the app's calendar. "Today", "this month", recurring
+// due dates, daily notification checks and the forecast's as_of are all
+// dates in this zone, because users record transactions in local dates. On
+// a UTC server the date would lag Jakarta by up to 7 hours, so an expense
+// dated today could fall after "today".
+const defaultTimezone = "Asia/Jakarta"
+
+// loadTimezone resolves APP_TIMEZONE, falling back to defaultTimezone.
+func loadTimezone(name string) (*time.Location, error) {
+	if name == "" {
+		name = defaultTimezone
+	}
+	return time.LoadLocation(name)
+}
 
 // checkSecret refuses a JWT signing key too short to be safe, including none.
 func checkSecret(secret string) error {
@@ -114,6 +130,14 @@ func main() {
 	if err := checkSecret(os.Getenv("SECRET_KEY")); err != nil {
 		log.Fatal(err)
 	}
+	loc, err := loadTimezone(os.Getenv("APP_TIMEZONE"))
+	if err != nil {
+		log.Fatalf("APP_TIMEZONE: %v", err)
+	}
+	// Every time.Now() in the app reads this zone. Set before anything
+	// starts a goroutine or reads the clock.
+	time.Local = loc
+	log.Printf("timezone: %s", loc)
 
 	ctx := context.Background()
 

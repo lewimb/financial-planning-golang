@@ -71,6 +71,11 @@ type ZBBSuggestRequest struct {
 	Transactions  []Transaction `json:"transactions"`
 	Income        float64       `json:"income"`
 	FixedExpenses float64       `json:"fixed_expenses"`
+	// Today is the app's date (YYYY-MM-DD) in APP_TIMEZONE. The ML service
+	// picks its history window relative to it; without it the service uses
+	// its own clock, which near midnight on the 1st can be in the previous
+	// month.
+	Today string `json:"today,omitempty"`
 }
 
 // ZBBItem is one suggested allocation bucket.
