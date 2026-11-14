@@ -1,11 +1,31 @@
 openapi: 3.0.3
 info:
   title: Financial Planning API
-  version: 1.4.0
-  description: >
+  version: 2.0.0
+  description: |-
     REST API for the Financial Planning backend (Go/Gin).
     All `/api/auth/v1/…` routes require a valid JWT supplied either as an
     `accessToken` cookie or a `Bearer` token in the `Authorization` header.
+
+    **Response envelope (2.0.0).** Every JSON response has one of two shapes.
+
+    Success:
+    `{"data": ..., "message": "...", "meta": {...}}`
+    - `data` is always present: the resource, the list (`[]` when empty, never
+      `null`), or `null` for operations with nothing to return (deletes,
+      mark-as-read).
+    - `message` is present on writes only.
+    - `meta` is present on lists that report totals or counters.
+
+    Error:
+    `{"error": "...", "reason": "..."}`
+    - `error` is safe to show the user. Server faults always read
+      `internal server error`.
+    - `reason` is an optional machine-readable code (`overloaded`, `unavailable`).
+
+    Status codes: 201 when a request creates one resource (returned in `data`),
+    202 when work continues after the response, 200 otherwise.
+    All JSON keys are snake_case.
 
 servers:
   - url: http://localhost:8080
@@ -26,19 +46,37 @@ components:
     # ── Common ────────────────────────────────────────────────────────────────
     Error:
       type: object
+      required:
+        - error
       properties:
         error:
           type: string
+          description: Safe to show the user. Server faults read "internal server error".
+        reason:
+          type: string
+          description: Optional machine-readable code.
+          enum:
+            - overloaded
+            - unavailable
       example:
-        error: "not found"
+        error: not found
 
     MessageResponse:
       type: object
+      required:
+        - data
+        - message
+      description: Answer to a write that leaves nothing to return (delete, mark-as-read, clear).
       properties:
+        data:
+          type: object
+          nullable: true
+          example: null
         message:
           type: string
       example:
-        message: "success"
+        data: null
+        message: Transaction deleted successfully
 
     # ── Auth ──────────────────────────────────────────────────────────────────
     RegisterRequest:
@@ -73,22 +111,18 @@ components:
     LoginResponse:
       type: object
       properties:
-        message:
+        access_token:
           type: string
-        status:
-          type: string
-          description: HTTP status as a string (always "200")
-        data:
+          description: JWT for the Authorization header. Also set as the accessToken cookie.
+        user:
           type: object
           properties:
-            token:
+            id:
+              type: integer
+            email:
               type: string
-              description: JWT used in subsequent requests
-      example:
-        message: "Login Successfully"
-        status: "200"
-        data:
-          token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+            name:
+              type: string
 
     UserResponse:
       type: object
@@ -175,22 +209,6 @@ components:
           type: string
           nullable: true
 
-    TransactionListResponse:
-      type: object
-      properties:
-        data:
-          type: array
-          items:
-            $ref: '#/components/schemas/TransactionResponse'
-        total:
-          type: integer
-          description: >
-            Total number of matching records (not pages).
-            Calculate pages client-side: ceil(total / limit).
-      example:
-        data: []
-        total: 0
-
     MonthlyTotalResponse:
       type: object
       properties:
@@ -198,11 +216,8 @@ components:
           type: number
           format: float
           description: Aggregated amount for the current calendar month
-        message:
-          type: string
       example:
         total: 3000000
-        message: "success"
 
     # ── Budgets ───────────────────────────────────────────────────────────────
     CreateBudgetRequest:
@@ -234,105 +249,18 @@ components:
       type: object
       description: All fields are optional; send only what should change.
       properties:
-        limitAmount:
+        limit_amount:
           type: integer
           description: New limit. Zero means "keep existing".
-        alertThreshold:
+        alert_threshold:
           type: integer
           description: New threshold percentage. Zero means "keep existing".
         category:
           type: string
           description: Rename the category. Empty string means "keep existing".
       example:
-        limitAmount: 2500000
-        alertThreshold: 75
-
-    # GetAll /budgets returns Budget (snake_case)
-    BudgetListItem:
-      type: object
-      properties:
-        id:
-          type: integer
-        user_id:
-          type: integer
-        category:
-          type: string
-        period:
-          type: string
-          enum: [MONTHLY, YEARLY]
-        month:
-          type: integer
-          nullable: true
-          description: Always null. Kept for backward compatibility with existing clients.
-        year:
-          type: integer
-          nullable: true
-          description: Null for MONTHLY (recurring); the specific calendar year for YEARLY.
-        limit_amount:
-          type: integer
-        alert_threshold:
-          type: integer
-        created_at:
-          type: string
-          format: date-time
-
-    # GetByID /budgets/:id returns BudgetResponse (camelCase)
-    BudgetResponse:
-      type: object
-      description: >
-        Note: field names use camelCase here (returned by GET /budgets/:id only).
-        The list endpoint GET /budgets returns snake_case fields instead.
-      properties:
-        id:
-          type: integer
-        userId:
-          type: integer
-        category:
-          type: string
-        period:
-          type: string
-          enum: [MONTHLY, YEARLY]
-        month:
-          type: integer
-          nullable: true
-          description: Always null. Kept for backward compatibility with existing clients.
-        year:
-          type: integer
-          nullable: true
-          description: Null for MONTHLY (recurring); the specific calendar year for YEARLY.
-        limitAmount:
-          type: integer
-        alertThreshold:
-          type: integer
-        createdAt:
-          type: string
-          format: date-time
-
-    # PUT /budgets/:id returns UpdateBudgetResponse (snake_case, no created_at)
-    UpdateBudgetResponse:
-      type: object
-      properties:
-        id:
-          type: integer
-        user_id:
-          type: integer
-        category:
-          type: string
-        period:
-          type: string
-          enum: [MONTHLY, YEARLY]
-        month:
-          type: integer
-          nullable: true
-          description: Always null. Kept for backward compatibility with existing clients.
-        year:
-          type: integer
-          nullable: true
-          description: Null for MONTHLY (recurring); the specific calendar year for YEARLY.
-        limit_amount:
-          type: integer
-        alert_threshold:
-          type: integer
+        limit_amount: 2500000
+        alert_threshold: 75
 
     BudgetUsageResponse:
       type: object
@@ -435,8 +363,7 @@ components:
         contribution:
           type: integer
           description: >
-            Sets current_amount directly (not an increment).
-            Must be > 0 and <= all-time net savings.
+            Sets current_amount directly (not an increment). Must be > 0 and <= all-time net savings.
       example:
         goal_id: 1
         contribution: 500000
@@ -591,8 +518,7 @@ components:
           items:
             type: string
           description: >
-            One or more goal types the user is working toward.
-            Common values: emergency_fund, house, investment, education, travel, retirement.
+            One or more goal types the user is working toward. Common values: emergency_fund, house, investment, education, travel, retirement.
         spending_habit:
           type: string
           nullable: true
@@ -706,8 +632,7 @@ components:
           type: string
           enum: [low, medium, high]
           description: >
-            Z-score severity relative to all daily totals.
-            low = 1–2σ, medium = 2–3σ, high = ≥3σ.
+            Z-score severity relative to all daily totals. low = 1–2σ, medium = 2–3σ, high = ≥3σ.
       example:
         date: "2026-01-15"
         amount: 875000
@@ -755,8 +680,7 @@ components:
           minimum: 0
           maximum: 1
           description: >
-            Average forecast certainty (0–1). Computed from Prophet uncertainty intervals.
-            0.0 when fewer than 2 data points exist.
+            Average forecast certainty (0–1). Computed from Prophet uncertainty intervals. 0.0 when fewer than 2 data points exist.
         trend:
           type: string
           enum: [increasing, decreasing, stable]
@@ -790,8 +714,7 @@ components:
             type: number
             format: double
           description: >
-            Percentage of total spending per category, rounded to 1 decimal place.
-            Values sum to approximately 100. Empty object if no data.
+            Percentage of total spending per category, rounded to 1 decimal place. Values sum to approximately 100. Empty object if no data.
           example:
             food: 40.0
             transport: 33.4
@@ -800,8 +723,7 @@ components:
           type: string
           nullable: true
           description: >
-            Category with a statistically unusual spending day (z-score > 2.0, ddof=1).
-            Null if no spike detected or no category has at least 2 distinct days of data.
+            Category with a statistically unusual spending day (z-score > 2.0, ddof=1). Null if no spike detected or no category has at least 2 distinct days of data.
       example:
         top_category: food
         category_breakdown:
@@ -884,10 +806,7 @@ components:
           minimum: 0
           maximum: 100
           description: >
-            Composite score. Formula:
-            savings_score = min(savings_rate / 0.20 * 40, 40);
-            budget_score = budget_adherence * 30;
-            goal_score = goal_progress * 30.
+            Composite score. Formula: savings_score = min(savings_rate / 0.20 * 40, 40); budget_score = budget_adherence * 30; goal_score = goal_progress * 30.
         rating:
           type: string
           enum: [Poor, Fair, Good, Excellent]
@@ -919,9 +838,7 @@ components:
         type:
           type: string
           description: >
-            Machine-readable type.
-            Values: goal_progress, budget_exceeded, budget_warning,
-            income_increase, income_decrease, no_data.
+            Machine-readable type. Values: goal_progress, budget_exceeded, budget_warning, income_increase, income_decrease, no_data.
         title:
           type: string
         description:
@@ -940,8 +857,8 @@ components:
         period:
           type: object
           properties:
-            month: { type: integer }
-            year: { type: integer }
+            month: {type: integer}
+            year: {type: integer}
         generated_at:
           type: string
           format: date-time
@@ -955,7 +872,7 @@ components:
             title: "FOOD budget exceeded"
             description: "You spent 23% over your FOOD budget this month."
             status: "warning"
-        period: { month: 5, year: 2026 }
+        period: {month: 5, year: 2026}
         generated_at: "2026-05-25T10:00:00Z"
 
     # ── Recommendations ───────────────────────────────────────────────────────
@@ -1000,17 +917,17 @@ components:
     IncomeExpenseTrendPoint:
       type: object
       properties:
-        month: { type: integer, minimum: 1, maximum: 12 }
-        month_name: { type: string, description: "E.g. January" }
-        income: { type: number, format: float }
-        expense: { type: number, format: float }
-        savings: { type: number, format: float, description: income − expense }
+        month: {type: integer, minimum: 1, maximum: 12}
+        month_name: {type: string, description: "E.g. January"}
+        income: {type: number, format: float}
+        expense: {type: number, format: float}
+        savings: {type: number, format: float, description: income − expense}
 
     IncomeExpenseTrendResponse:
       type: object
       properties:
-        year: { type: integer }
-        data:
+        year: {type: integer}
+        points:
           type: array
           minItems: 12
           maxItems: 12
@@ -1019,7 +936,7 @@ components:
           description: Always 12 entries (one per month). Months with no data have 0 values.
       example:
         year: 2026
-        data:
+        points:
           - month: 1
             month_name: "January"
             income: 5000000
@@ -1034,15 +951,15 @@ components:
     NetWorthHistoryPoint:
       type: object
       properties:
-        month: { type: integer }
-        month_name: { type: string }
-        net_worth: { type: number, format: float, description: Cumulative income − expense up to this month }
+        month: {type: integer}
+        month_name: {type: string}
+        net_worth: {type: number, format: float, description: Cumulative income − expense up to this month}
 
     NetWorthHistoryResponse:
       type: object
       properties:
-        year: { type: integer }
-        data:
+        year: {type: integer}
+        points:
           type: array
           minItems: 12
           maxItems: 12
@@ -1050,24 +967,24 @@ components:
             $ref: '#/components/schemas/NetWorthHistoryPoint'
       example:
         year: 2026
-        data:
-          - { month: 1, month_name: "January", net_worth: 1800000 }
-          - { month: 2, month_name: "February", net_worth: 4100000 }
+        points:
+          - {month: 1, month_name: "January", net_worth: 1800000}
+          - {month: 2, month_name: "February", net_worth: 4100000}
 
     SavingsRateHistoryPoint:
       type: object
       properties:
-        month: { type: integer }
-        month_name: { type: string }
-        income: { type: number, format: float }
-        expense: { type: number, format: float }
-        rate: { type: number, format: float, description: "(income − expense) / income * 100. 0 when income is 0." }
+        month: {type: integer}
+        month_name: {type: string}
+        income: {type: number, format: float}
+        expense: {type: number, format: float}
+        rate: {type: number, format: float, description: "(income − expense) / income * 100. 0 when income is 0."}
 
     SavingsRateHistoryResponse:
       type: object
       properties:
-        year: { type: integer }
-        data:
+        year: {type: integer}
+        points:
           type: array
           minItems: 12
           maxItems: 12
@@ -1075,17 +992,17 @@ components:
             $ref: '#/components/schemas/SavingsRateHistoryPoint'
       example:
         year: 2026
-        data:
-          - { month: 1, month_name: "January", income: 5000000, expense: 3200000, rate: 36.0 }
+        points:
+          - {month: 1, month_name: "January", income: 5000000, expense: 3200000, rate: 36.0}
 
     MonthComparisonPeriod:
       type: object
       properties:
-        month: { type: integer }
-        year: { type: integer }
-        income: { type: number, format: float }
-        expense: { type: number, format: float }
-        savings: { type: number, format: float }
+        month: {type: integer}
+        year: {type: integer}
+        income: {type: number, format: float}
+        expense: {type: number, format: float}
+        savings: {type: number, format: float}
 
     MonthComparisonV2Response:
       type: object
@@ -1097,22 +1014,22 @@ components:
         changes:
           type: object
           properties:
-            income_pct: { type: number, format: float, description: "% change vs previous month. 0 if previous income = 0." }
-            expense_pct: { type: number, format: float }
-            savings_pct: { type: number, format: float }
+            income_pct: {type: number, format: float, description: "% change vs previous month. 0 if previous income = 0."}
+            expense_pct: {type: number, format: float}
+            savings_pct: {type: number, format: float}
       example:
-        current: { month: 5, year: 2026, income: 5420000, expense: 3240000, savings: 2180000 }
-        previous: { month: 4, year: 2026, income: 5300000, expense: 3500000, savings: 1800000 }
-        changes: { income_pct: 2.3, expense_pct: -7.4, savings_pct: 21.1 }
+        current: {month: 5, year: 2026, income: 5420000, expense: 3240000, savings: 2180000}
+        previous: {month: 4, year: 2026, income: 5300000, expense: 3500000, savings: 1800000}
+        changes: {income_pct: 2.3, expense_pct: -7.4, savings_pct: 21.1}
 
     CategoryBreakdownItem:
       type: object
       properties:
-        category: { type: string, description: "Raw category value from transaction (e.g. FOOD)" }
-        label: { type: string, description: "Human-readable label (e.g. Food & Dining)" }
-        total: { type: number, format: float }
-        percentage: { type: number, format: float, description: "Rounded to 1 decimal. Values across items sum to ~100." }
-        transaction_count: { type: integer }
+        category: {type: string, description: "Raw category value from transaction (e.g. FOOD)"}
+        label: {type: string, description: "Human-readable label (e.g. Food & Dining)"}
+        total: {type: number, format: float}
+        percentage: {type: number, format: float, description: "Rounded to 1 decimal. Values across items sum to ~100."}
+        transaction_count: {type: integer}
 
     CategoryBreakdownResponse:
       type: object
@@ -1120,20 +1037,20 @@ components:
         period:
           type: object
           properties:
-            month: { type: integer }
-            year: { type: integer }
+            month: {type: integer}
+            year: {type: integer}
         total_expense:
           type: number
           format: float
-        data:
+        categories:
           type: array
           items:
             $ref: '#/components/schemas/CategoryBreakdownItem'
           description: Sorted by total descending.
       example:
-        period: { month: 5, year: 2026 }
+        period: {month: 5, year: 2026}
         total_expense: 3240000
-        data:
+        categories:
           - category: "FOOD"
             label: "Food & Dining"
             total: 1200000
@@ -1172,6 +1089,215 @@ components:
         anomaly_alerts: true
         weekly_summary: false
         push_enabled: false
+    PageMeta:
+      type: object
+      properties:
+        total:
+          type: integer
+          description: 'Total matching records (not pages): pages = ceil(total / limit).'
+        limit:
+          type: integer
+        offset:
+          type: integer
+    Budget:
+      type: object
+      properties:
+        id:
+          type: integer
+        user_id:
+          type: integer
+        category:
+          type: string
+        period:
+          type: string
+          enum:
+            - MONTHLY
+            - YEARLY
+        month:
+          type: integer
+          nullable: true
+          description: Always null. Kept for backward compatibility with existing clients.
+        year:
+          type: integer
+          nullable: true
+          description: Null for MONTHLY (recurring); the specific calendar year for YEARLY.
+        limit_amount:
+          type: integer
+        alert_threshold:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+      description: The single shape every budget endpoint returns.
+    BudgetPlanItemInput:
+      type: object
+      required:
+        - category
+        - kind
+        - amount
+      properties:
+        category:
+          type: string
+          maxLength: 50
+          description: Trimmed; unique within the plan, case-insensitively.
+        kind:
+          type: string
+          enum:
+            - NEEDS
+            - WANTS
+            - SAVINGS
+            - DEBT
+        amount:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        note:
+          type: string
+          nullable: true
+        source:
+          type: string
+          enum:
+            - MANUAL
+            - AI
+          description: Anything other than AI is stored as MANUAL.
+    BudgetPlanItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        plan_id:
+          type: integer
+        category:
+          type: string
+        kind:
+          type: string
+          enum:
+            - NEEDS
+            - WANTS
+            - SAVINGS
+            - DEBT
+        amount:
+          type: integer
+          format: int64
+        note:
+          type: string
+          nullable: true
+        source:
+          type: string
+          enum:
+            - MANUAL
+            - AI
+    BudgetPlanResponse:
+      type: object
+      description: Derived totals are computed per request, never stored.
+      properties:
+        id:
+          type: integer
+        month:
+          type: integer
+        year:
+          type: integer
+        status:
+          type: string
+          enum:
+            - DRAFT
+            - ACTIVE
+        applied_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the items were written to budgets. Null on an ACTIVE plan means its month has not started yet.
+        base_income:
+          type: integer
+          format: int64
+        extra_income:
+          type: integer
+          format: int64
+          description: Income booked this month beyond base_income.
+        total_available:
+          type: integer
+          format: int64
+        allocated:
+          type: integer
+          format: int64
+        unallocated:
+          type: integer
+          format: int64
+        is_balanced:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BudgetPlanItem'
+    SuggestedItem:
+      type: object
+      properties:
+        category:
+          type: string
+        kind:
+          type: string
+          enum:
+            - NEEDS
+            - WANTS
+            - SAVINGS
+            - DEBT
+        amount:
+          type: integer
+          format: int64
+        rationale:
+          type: string
+    SuggestResponse:
+      type: object
+      description: Nothing is saved. narrative is the only LLM-written field.
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SuggestedItem'
+        total:
+          type: integer
+          format: int64
+        method:
+          type: string
+        narrative:
+          type: string
+    MLForecastJob:
+      type: object
+      properties:
+        job_id:
+          type: string
+    MLForecastStatus:
+      type: object
+      properties:
+        job_id:
+          type: string
+        status:
+          type: string
+          enum:
+            - pending
+            - running
+            - complete
+            - failed
+        result:
+          allOf:
+            - $ref: '#/components/schemas/MLForecastResponse'
+          nullable: true
+        error:
+          type: string
+          nullable: true
+    AICoachContext:
+      type: object
+      properties:
+        health:
+          $ref: '#/components/schemas/FinancialHealthResponse'
+        insights:
+          $ref: '#/components/schemas/InsightsResponse'
+        recommendations:
+          $ref: '#/components/schemas/RecommendationsResponse'
+        chat_context:
+          type: string
+          description: Profile summary the chatbot prompt uses. Empty if no profile.
 
 paths:
   # ── Auth ────────────────────────────────────────────────────────────────────
@@ -1186,12 +1312,21 @@ paths:
             schema:
               $ref: '#/components/schemas/RegisterRequest'
       responses:
-        '200':
+        '201':
           description: User created successfully
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MessageResponse'
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/UserResponse'
+                  message:
+                    type: string
+                    example: User created successfully
         '400':
           description: Validation error
           content:
@@ -1216,9 +1351,7 @@ paths:
       tags: [Auth]
       summary: Login and receive JWT
       description: >
-        On success the JWT is returned in the response body **and** set as an
-        `accessToken` cookie (1-hour expiry). Subsequent requests may use
-        either the cookie or an `Authorization: Bearer <token>` header.
+        On success the JWT is returned in the response body **and** set as an `accessToken` cookie (1-hour expiry). Subsequent requests may use either the cookie or an `Authorization: Bearer <token>` header.
       requestBody:
         required: true
         content:
@@ -1231,36 +1364,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LoginResponse'
-        '400':
-          description: Invalid credentials or missing fields
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
-  /api/v1/users:
-    get:
-      tags: [Auth]
-      summary: List all users (no auth required)
-      responses:
-        '200':
-          description: User list
-          content:
-            application/json:
-              schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/UserResponse'
-                  status:
-                    type: string
-                  message:
-                    type: string
-        '500':
-          description: Internal server error
+                    $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Invalid credentials or missing fields
           content:
             application/json:
               schema:
@@ -1303,7 +1414,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TransactionListResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TransactionResponse'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
         '500':
           description: Internal server error
           content:
@@ -1324,12 +1444,21 @@ paths:
             schema:
               $ref: '#/components/schemas/TransactionRequest'
       responses:
-        '200':
+        '201':
           description: Transaction created
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MessageResponse'
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TransactionResponse'
+                  message:
+                    type: string
+                    example: Transaction created successfully
         '400':
           description: Validation error
           content:
@@ -1351,7 +1480,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MonthlyTotalResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MonthlyTotalResponse'
         '500':
           description: Internal server error
           content:
@@ -1373,7 +1507,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MonthlyTotalResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MonthlyTotalResponse'
         '500':
           description: Internal server error
           content:
@@ -1406,7 +1545,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MessageResponse'
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TransactionResponse'
+                  message:
+                    type: string
+                    example: Transaction updated successfully
         '400':
           description: Invalid input or ID
           content:
@@ -1458,8 +1606,7 @@ paths:
       tags: [Budgets]
       summary: List budgets
       description: >
-        Response fields use **snake_case** (`user_id`, `limit_amount`,
-        `alert_threshold`, `created_at`). See `BudgetListItem` schema.
+        Response fields use **snake_case** (`user_id`, `limit_amount`, `alert_threshold`, `created_at`). See `BudgetListItem` schema.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1473,16 +1620,13 @@ paths:
           schema:
             type: string
           description: >
-            Ignored. MONTHLY budgets recur (no stored month) and YEARLY
-            budgets never had one — kept for backward compatibility only.
+            Ignored. MONTHLY budgets recur (no stored month) and YEARLY budgets never had one — kept for backward compatibility only.
         - name: year
           in: query
           schema:
             type: string
           description: >
-            Filter by 4-digit year. Only scopes YEARLY budgets; MONTHLY
-            budgets recur every year and are always returned regardless
-            of this filter.
+            Filter by 4-digit year. Only scopes YEARLY budgets; MONTHLY budgets recur every year and are always returned regardless of this filter.
       responses:
         '200':
           description: Budget list
@@ -1490,11 +1634,13 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
                     items:
-                      $ref: '#/components/schemas/BudgetListItem'
+                      $ref: '#/components/schemas/Budget'
         '500':
           description: Internal server error
           content:
@@ -1520,7 +1666,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MessageResponse'
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Budget'
+                  message:
+                    type: string
+                    example: Budget created successfully
         '400':
           description: Validation error
           content:
@@ -1539,9 +1694,7 @@ paths:
       tags: [Budgets]
       summary: Budget usage with SAFE / WARNING / EXCEEDED status
       description: >
-        Compares current-period spending against limit_amount and
-        alert_threshold. Returns a **direct JSON array** (not wrapped in
-        `{"data": ...}`).
+        Compares current-period spending against limit_amount and alert_threshold. Returns a **direct JSON array** (not wrapped in `{"data": ...}`).
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1563,9 +1716,14 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/BudgetUsageResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BudgetUsageResponse'
         '400':
           description: Invalid or missing year
           content:
@@ -1584,8 +1742,7 @@ paths:
       tags: [Budgets]
       summary: Get budget by ID
       description: >
-        Response fields use **camelCase** (`userId`, `limitAmount`,
-        `alertThreshold`, `createdAt`). See `BudgetResponse` schema.
+        Scoped to the authenticated user: another user's budget is 404.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1602,9 +1759,11 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
-                    $ref: '#/components/schemas/BudgetResponse'
+                    $ref: '#/components/schemas/Budget'
         '400':
           description: Invalid ID
           content:
@@ -1622,10 +1781,7 @@ paths:
       tags: [Budgets]
       summary: Update a budget
       description: >
-        Partial update — omitted fields keep their existing values.
-        Zero values for `limitAmount` / `alertThreshold` are treated as
-        "no change" (see `NULLIF` in repo). Response uses **snake_case**
-        and does not include `created_at`.
+        Partial update — omitted fields keep their existing values. Zero values for `limit_amount` / `alert_threshold` are treated as "no change" (see `NULLIF` in repo). Returns the budget as stored.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1648,9 +1804,15 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
+                  - message
                 properties:
                   data:
-                    $ref: '#/components/schemas/UpdateBudgetResponse'
+                    $ref: '#/components/schemas/Budget'
+                  message:
+                    type: string
+                    example: Budget updated successfully
         '400':
           description: Validation error
           content:
@@ -1695,6 +1857,278 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/auth/v1/budget-plans:
+    post:
+      tags:
+        - Budget Plans
+      summary: Create a month's zero-based budget plan
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      description: base_income is copied from the financial profile, which must have monthly_income > 0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - year
+                - month
+              properties:
+                year:
+                  type: integer
+                  minimum: 2000
+                month:
+                  type: integer
+                  minimum: 1
+                  maximum: 12
+      responses:
+        '201':
+          description: Plan created (DRAFT, no items)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BudgetPlanResponse'
+                  message:
+                    type: string
+                    example: Rencana berhasil dibuat
+        '400':
+          description: Invalid month/year, or financial profile incomplete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: A plan for that month already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/auth/v1/budget-plans/{year}/{month}:
+    get:
+      tags:
+        - Budget Plans
+      summary: Get a month's plan with derived totals
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: year
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: month
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 12
+      responses:
+        '200':
+          description: Plan
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BudgetPlanResponse'
+        '400':
+          description: Invalid month/year
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No plan for that month
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/auth/v1/budget-plans/{id}/items:
+    put:
+      tags:
+        - Budget Plans
+      summary: Replace the whole item set
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      description: Returns the plan to DRAFT, even if it was ACTIVE. Budgets keep the last activated allocation until the plan is activated again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - items
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/BudgetPlanItemInput'
+      responses:
+        '200':
+          description: Items saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BudgetPlanResponse'
+                  message:
+                    type: string
+                    example: Alokasi berhasil disimpan
+        '400':
+          description: Invalid item (empty or duplicate category, too long, negative or too large amount, unknown kind)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Plan not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/auth/v1/budget-plans/{id}/activate:
+    post:
+      tags:
+        - Budget Plans
+      summary: Enforce the zero-based rule and activate
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      description: Refused unless allocated equals base_income + extra_income. Writes the items to budgets only for the current month; a later month is applied when it starts (applied_at stays null until then).
+      responses:
+        '200':
+          description: Plan activated
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BudgetPlanResponse'
+                  message:
+                    type: string
+                    example: Rencana berhasil disimpan
+        '400':
+          description: Money left unallocated, over-allocated, or an amount above the budget limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Plan not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The plan was edited while being activated; reload and retry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/auth/v1/budget-plans/{id}/suggest:
+    post:
+      tags:
+        - Budget Plans
+      summary: AI-suggested allocation (nothing is saved)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Suggestion
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SuggestResponse'
+        '404':
+          description: Plan not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'ML service unavailable (reason: unavailable)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   # ── Goals ──────────────────────────────────────────────────────────────────────
   /api/auth/v1/goals:
@@ -1711,8 +2145,7 @@ paths:
             type: boolean
             default: false
           description: >
-            Pass `true` to return only goals whose deadline >= now.
-            Server compares the string value "true" literally.
+            Pass `true` to return only goals whose deadline >= now. Server compares the string value "true" literally.
       responses:
         '200':
           description: Goal list
@@ -1720,6 +2153,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
@@ -1750,7 +2185,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MessageResponse'
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GoalResponse'
+                  message:
+                    type: string
+                    example: Goal created successfully
         '400':
           description: Validation error (deadline in past, target ≤ 0, name empty)
           content:
@@ -1778,9 +2222,9 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
-                  message:
-                    type: string
                   data:
                     $ref: '#/components/schemas/GoalOverviewResponse'
         '500':
@@ -1804,6 +2248,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
@@ -1822,10 +2268,7 @@ paths:
       tags: [Goals]
       summary: Set a goal's current_amount
       description: >
-        **Sets** `current_amount` to the supplied `contribution` value — it does
-        not add to the existing amount. Auto-completes the goal when
-        `contribution >= target_amount`. Contribution must not exceed
-        all-time net savings.
+        **Sets** `current_amount` to the supplied `contribution` value — it does not add to the existing amount. Auto-completes the goal when `contribution >= target_amount`. Contribution must not exceed all-time net savings.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1841,7 +2284,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MessageResponse'
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GoalResponse'
+                  message:
+                    type: string
+                    example: Contribution successful
         '400':
           description: Invalid input or contribution exceeds net savings
           content:
@@ -1875,6 +2327,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/GoalResponse'
@@ -1895,9 +2349,7 @@ paths:
       tags: [Goals]
       summary: Update a goal
       description: >
-        If new `target_amount` is less than `current_amount`, the target
-        is NOT updated (prevents setting a target below what was already saved).
-        Deadline is updated unconditionally.
+        If new `target_amount` is less than `current_amount`, the target is NOT updated (prevents setting a target below what was already saved). Deadline is updated unconditionally.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1919,7 +2371,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MessageResponse'
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GoalResponse'
+                  message:
+                    type: string
+                    example: Goal updated successfully
         '400':
           description: Validation error
           content:
@@ -1937,8 +2398,7 @@ paths:
       tags: [Goals]
       summary: Hard-delete a goal
       description: >
-        Unlike transactions and budgets, goals are permanently deleted
-        (no soft-delete / `deleted_at`).
+        Unlike transactions and budgets, goals are permanently deleted (no soft-delete / `deleted_at`).
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1974,9 +2434,7 @@ paths:
       tags: [Dashboard]
       summary: Aggregated financial dashboard
       description: >
-        Returns current-month income, expense, all-time net savings, budget
-        status counts, goal progress counts, and list of active goals.
-        No query parameters — always uses server-side `time.Now()`.
+        Returns current-month income, expense, all-time net savings, budget status counts, goal progress counts, and list of active goals. No query parameters — always uses server-side `time.Now()`.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1987,6 +2445,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/DashboardResponse'
@@ -2003,11 +2463,7 @@ paths:
       tags: [Chat]
       summary: Ask the AI assistant about your finances
       description: >
-        Sends a natural-language question to Gemini 2.0 Flash with the user's
-        current financial context (monthly income/expense, budget status, active
-        goals). The conversation is persisted to `ai_logs`. Responds in the
-        same language the user writes in. Requires `GEMINI_API_KEY` to be set
-        on the server — returns 503 otherwise.
+        Sends a natural-language question to Gemini 2.0 Flash with the user's current financial context (monthly income/expense, budget status, active goals). The conversation is persisted to `ai_logs`. Responds in the same language the user writes in. Requires `GEMINI_API_KEY` to be set on the server — returns 503 otherwise.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2023,7 +2479,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ChatResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ChatResponse'
         '400':
           description: Missing or empty message field
           content:
@@ -2042,6 +2503,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/auth/v1/chat/stream:
+    post:
+      tags:
+        - Chat
+      summary: AI chatbot, streamed as server-sent events
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      description: 'Not JSON. Emits `message` events with `{"content": chunk}`, then one `done` event (`{}`) or one `error` event with the same `{"error", "reason"}` shape as JSON errors.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          description: message is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /api/auth/v1/ml/analysis:
     get:
@@ -2049,11 +2538,7 @@ paths:
         - ML
       summary: Spending analysis
       description: >
-        Fetches the authenticated user's transactions, forwards them to the ML
-        service (`POST /analysis`), and returns aggregated spending statistics.
-        Filters by `year` and/or `month` when provided.
-        Backed by Facebook Prophet / Pandas. Timeout: 5 s.
-        Returns 503 when the ML service is unreachable.
+        Fetches the authenticated user's transactions, forwards them to the ML service (`POST /analysis`), and returns aggregated spending statistics. Filters by `year` and/or `month` when provided. Backed by Facebook Prophet / Pandas. Timeout: 5 s. Returns 503 when the ML service is unreachable.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2078,7 +2563,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MLAnalysisResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MLAnalysisResponse'
         '503':
           description: ML service unreachable or returned an error
           content:
@@ -2098,12 +2588,7 @@ paths:
         - ML
       summary: Anomaly detection
       description: >
-        Fetches the authenticated user's transactions, forwards them to the ML
-        service (`POST /anomaly`), and returns days with statistically unusual
-        spending. Uses IsolationForest (scikit-learn). Requires at least 5 unique
-        expense days — returns an empty anomaly list otherwise.
-        Filters by `year` and/or `month` when provided. Timeout: 10 s.
-        Returns 503 when the ML service is unreachable.
+        Fetches the authenticated user's transactions, forwards them to the ML service (`POST /anomaly`), and returns days with statistically unusual spending. Uses IsolationForest (scikit-learn). Requires at least 5 unique expense days — returns an empty anomaly list otherwise. Filters by `year` and/or `month` when provided. Timeout: 10 s. Returns 503 when the ML service is unreachable.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2128,7 +2613,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MLAnomalyResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MLAnomalyResponse'
         '503':
           description: ML service unreachable or returned an error
           content:
@@ -2148,12 +2638,7 @@ paths:
         - ML
       summary: Spending forecast
       description: >
-        Fetches the authenticated user's transactions, forwards them to the ML
-        service (`POST /forecast?periods=N`), and returns a day-by-day spending
-        forecast. Uses Facebook Prophet. `periods` is clamped to [1, 365] and
-        defaults to 30. Accuracy improves significantly with 30+ days of history.
-        Filters by `year` and/or `month` when provided. Timeout: 60 s.
-        Returns 503 when the ML service is unreachable.
+        Fetches the authenticated user's transactions, forwards them to the ML service (`POST /forecast?periods=N`), and returns a day-by-day spending forecast. Uses Facebook Prophet. `periods` is clamped to [1, 365] and defaults to 30. Accuracy improves significantly with 30+ days of history. Filters by `year` and/or `month` when provided. Timeout: 60 s. Returns 503 when the ML service is unreachable.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2187,7 +2672,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MLForecastResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MLForecastResponse'
         '503':
           description: ML service unreachable or returned an error
           content:
@@ -2200,6 +2690,91 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/auth/v1/ml/forecast/start:
+    post:
+      tags:
+        - ML
+      summary: Start an asynchronous forecast job
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: periods
+          in: query
+          schema:
+            type: integer
+            default: 30
+            maximum: 365
+        - name: year
+          in: query
+          schema:
+            type: string
+        - name: month
+          in: query
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Job accepted; poll the status endpoint
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MLForecastJob'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'ML service unavailable (reason: unavailable)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/auth/v1/ml/forecast/status/{job_id}:
+    get:
+      tags:
+        - ML
+      summary: Poll a forecast job
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Job status (result is set once status is complete)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MLForecastStatus'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'ML service unavailable (reason: unavailable)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /api/auth/v1/ml/insights:
     get:
@@ -2207,13 +2782,7 @@ paths:
         - ML
       summary: Spending pattern insights
       description: >
-        Fetches the authenticated user's transactions, forwards them to the ML
-        service (`POST /insights`), and returns category-level spending insights.
-        Returns the top spending category, percentage breakdown across categories,
-        and the category with a statistically unusual spending day (z-score > 2.0,
-        ddof=1). Spike detection requires at least 2 distinct days per category.
-        Filters by `year` and/or `month` when provided. Timeout: 10 s.
-        Returns 503 when the ML service is unreachable.
+        Fetches the authenticated user's transactions, forwards them to the ML service (`POST /insights`), and returns category-level spending insights. Returns the top spending category, percentage breakdown across categories, and the category with a statistically unusual spending day (z-score > 2.0, ddof=1). Spike detection requires at least 2 distinct days per category. Filters by `year` and/or `month` when provided. Timeout: 10 s. Returns 503 when the ML service is unreachable.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2238,7 +2807,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MLInsightsResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MLInsightsResponse'
         '503':
           description: ML service unreachable or returned an error
           content:
@@ -2258,11 +2832,7 @@ paths:
       tags: [Financial Profile]
       summary: Create or update financial profile
       description: >
-        Upserts the authenticated user's financial profile. Creates on first call,
-        updates on subsequent calls. Goals list is fully replaced on every call —
-        send the complete desired list each time.
-        Returns the saved profile including the computed `net_available` field
-        (monthly_income − fixed_expenses − debt).
+        Upserts the authenticated user's financial profile. Creates on first call, updates on subsequent calls. Goals list is fully replaced on every call — send the complete desired list each time. Returns the saved profile including the computed `net_available` field (monthly_income − fixed_expenses − debt).
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2288,12 +2858,15 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
+                  - message
                 properties:
-                  message:
-                    type: string
-                    example: "profile saved"
                   data:
                     $ref: '#/components/schemas/FinancialProfileResponse'
+                  message:
+                    type: string
+                    example: Profile saved
               example:
                 message: "profile saved"
                 data:
@@ -2310,17 +2883,16 @@ paths:
                   updated_at: "2026-05-19T10:00:00Z"
         '400':
           description: >
-            Validation failure — any of: negative number field, empty
-            employment_status, empty financial_goals array, blank goal entry.
+            Validation failure — any of: negative number field, empty employment_status, empty financial_goals array, blank goal entry.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               examples:
                 negative_income:
-                  value: { "error": "monthly_income must be >= 0" }
+                  value: {"error": "monthly_income must be >= 0"}
                 empty_goals:
-                  value: { "error": "financial_goals cannot be empty" }
+                  value: {"error": "financial_goals cannot be empty"}
         '401':
           description: Missing or invalid JWT
           content:
@@ -2338,9 +2910,7 @@ paths:
       tags: [Financial Profile]
       summary: Get current user's financial profile
       description: >
-        Returns the authenticated user's financial profile including all goals
-        and the computed `net_available` field. Returns 404 if the user has
-        not yet completed onboarding (profile not created).
+        Returns the authenticated user's financial profile including all goals and the computed `net_available` field. Returns 404 if the user has not yet completed onboarding (profile not created).
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2351,6 +2921,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/FinancialProfileResponse'
@@ -2387,6 +2959,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/auth/v1/users:
+    get:
+      tags: [Auth]
+      summary: List all users
+      responses:
+        '200':
+          description: User list
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UserResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
 
   /api/auth/v1/users/me:
     get:
@@ -2402,6 +3001,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/UserResponse'
@@ -2417,9 +3018,7 @@ paths:
       tags: [Auth]
       summary: Update user profile (name / phone)
       description: >
-        Updates first_name, last_name, and/or phone for the authenticated user.
-        All fields are optional — only supplied non-null fields are written.
-        Email is NOT updatable via this endpoint.
+        Updates first_name, last_name, and/or phone for the authenticated user. All fields are optional — only supplied non-null fields are written. Email is NOT updatable via this endpoint.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2436,9 +3035,15 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
+                  - message
                 properties:
-                  user:
+                  data:
                     $ref: '#/components/schemas/UserProfileResponse'
+                  message:
+                    type: string
+                    example: Profile updated successfully
         '400':
           description: Invalid request body
           content:
@@ -2466,7 +3071,7 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
-        - { name: months, in: query, schema: { type: integer, default: 6, minimum: 1, maximum: 24 } }
+        - {name: months, in: query, schema: {type: integer, default: 6, minimum: 1, maximum: 24}}
       responses:
         '200':
           description: Monthly summary array
@@ -2474,17 +3079,29 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
                     items:
                       type: object
                       properties:
-                        month: { type: integer }
-                        year: { type: integer }
-                        income: { type: number, format: float }
-                        expense: { type: number, format: float }
-                  months: { type: integer }
+                        month:
+                          type: integer
+                        year:
+                          type: integer
+                        income:
+                          type: number
+                          format: float
+                        expense:
+                          type: number
+                          format: float
+                  meta:
+                    type: object
+                    properties:
+                      months:
+                        type: integer
 
   /api/auth/v1/transactions/export:
     get:
@@ -2494,14 +3111,14 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
-        - { name: month, in: query, schema: { type: string } }
-        - { name: year, in: query, schema: { type: string } }
+        - {name: month, in: query, schema: {type: string}}
+        - {name: year, in: query, schema: {type: string}}
       responses:
         '200':
           description: CSV file
           content:
             text/csv:
-              schema: { type: string, format: binary }
+              schema: {type: string, format: binary}
 
   /api/auth/v1/transactions/import:
     post:
@@ -2521,11 +3138,11 @@ paths:
                 type: object
                 required: [amount, category, type, date]
                 properties:
-                  amount: { type: number }
-                  category: { type: string }
-                  type: { type: string, enum: [INCOME, EXPENSE] }
-                  date: { type: string, description: YYYY-MM-DD }
-                  description: { type: string }
+                  amount: {type: number}
+                  category: {type: string}
+                  type: {type: string, enum: [INCOME, EXPENSE]}
+                  date: {type: string, description: YYYY-MM-DD}
+                  description: {type: string}
       responses:
         '200':
           description: Import result
@@ -2533,14 +3150,24 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
+                  - message
                 properties:
                   data:
                     type: object
                     properties:
-                      imported: { type: integer }
-                      failed: { type: integer }
-                      errors: { type: array, items: { type: string } }
-                  message: { type: string }
+                      imported:
+                        type: integer
+                      failed:
+                        type: integer
+                      errors:
+                        type: array
+                        items:
+                          type: string
+                  message:
+                    type: string
+                    example: Import completed
 
   /api/auth/v1/chat/history:
     get:
@@ -2556,16 +3183,23 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
                     items:
                       type: object
                       properties:
-                        id: { type: integer }
-                        question: { type: string }
-                        response: { type: string }
-                        created_at: { type: string, format: date-time }
+                        id:
+                          type: integer
+                        question:
+                          type: string
+                        response:
+                          type: string
+                        created_at:
+                          type: string
+                          format: date-time
     delete:
       tags: [Chat]
       summary: Clear chat history
@@ -2587,7 +3221,7 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
-        - { name: unread_only, in: query, schema: { type: boolean, default: false } }
+        - {name: unread_only, in: query, schema: {type: boolean, default: false}}
       responses:
         '200':
           description: Notification list with unread count
@@ -2595,21 +3229,43 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
                     items:
                       type: object
                       properties:
-                        id: { type: integer }
-                        type: { type: string, enum: [BUDGET_WARNING, BUDGET_EXCEEDED, GOAL_DEADLINE, ANOMALY] }
-                        title: { type: string }
-                        message: { type: string }
-                        entity_type: { type: string, nullable: true }
-                        entity_id: { type: integer, nullable: true }
-                        is_read: { type: boolean }
-                        created_at: { type: string, format: date-time }
-                  unread_count: { type: integer }
+                        id:
+                          type: integer
+                        type:
+                          type: string
+                          enum:
+                            - BUDGET_WARNING
+                            - BUDGET_EXCEEDED
+                            - GOAL_DEADLINE
+                            - ANOMALY
+                        title:
+                          type: string
+                        message:
+                          type: string
+                        entity_type:
+                          type: string
+                          nullable: true
+                        entity_id:
+                          type: integer
+                          nullable: true
+                        is_read:
+                          type: boolean
+                        created_at:
+                          type: string
+                          format: date-time
+                  meta:
+                    type: object
+                    properties:
+                      unread_count:
+                        type: integer
 
   /api/auth/v1/notifications/read-all:
     patch:
@@ -2633,7 +3289,7 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
-        - { name: id, in: path, required: true, schema: { type: integer } }
+        - {name: id, in: path, required: true, schema: {type: integer}}
       responses:
         '200':
           description: Marked read
@@ -2649,7 +3305,7 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
-        - { name: id, in: path, required: true, schema: { type: integer } }
+        - {name: id, in: path, required: true, schema: {type: integer}}
       responses:
         '200':
           description: Deleted
@@ -2676,6 +3332,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/NotificationPreferencesBody'
@@ -2696,7 +3354,17 @@ paths:
           description: Updated
           content:
             application/json:
-              schema: { '$ref': '#/components/schemas/MessageResponse' }
+              schema:
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NotificationPreferencesBody'
+                  message:
+                    type: string
+                    example: Preferences updated
 
   /api/auth/v1/notification-settings:
     get:
@@ -2713,6 +3381,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     $ref: '#/components/schemas/NotificationPreferencesBody'
@@ -2734,7 +3404,17 @@ paths:
           description: Saved
           content:
             application/json:
-              schema: { '$ref': '#/components/schemas/MessageResponse' }
+              schema:
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NotificationPreferencesBody'
+                  message:
+                    type: string
+                    example: Preferences updated
 
   /api/auth/v1/activity:
     get:
@@ -2744,8 +3424,8 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
-        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }
-        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+        - {name: limit, in: query, schema: {type: integer, default: 20, maximum: 100}}
+        - {name: offset, in: query, schema: {type: integer, default: 0}}
       responses:
         '200':
           description: Activity log
@@ -2753,19 +3433,36 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
                     items:
                       type: object
                       properties:
-                        id: { type: integer }
-                        action: { type: string, enum: [CREATE, UPDATE, DELETE, CONTRIBUTE, IMPORT] }
-                        entity_type: { type: string }
-                        entity_id: { type: integer, nullable: true }
-                        description: { type: string }
-                        created_at: { type: string, format: date-time }
-                  total: { type: integer }
+                        id:
+                          type: integer
+                        action:
+                          type: string
+                          enum:
+                            - CREATE
+                            - UPDATE
+                            - DELETE
+                            - CONTRIBUTE
+                            - IMPORT
+                        entity_type:
+                          type: string
+                        entity_id:
+                          type: integer
+                          nullable: true
+                        description:
+                          type: string
+                        created_at:
+                          type: string
+                          format: date-time
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
 
   /api/auth/v1/reports/monthly-summary:
     get:
@@ -2775,7 +3472,7 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
-        - { name: months, in: query, schema: { type: integer, default: 6 } }
+        - {name: months, in: query, schema: {type: integer, default: 6}}
       responses:
         '200':
           description: Monthly data
@@ -2783,16 +3480,22 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
                     items:
                       type: object
                       properties:
-                        month: { type: integer }
-                        year: { type: integer }
-                        income: { type: number }
-                        expense: { type: number }
+                        month:
+                          type: integer
+                        year:
+                          type: integer
+                        income:
+                          type: number
+                        expense:
+                          type: number
 
   /api/auth/v1/reports/category-breakdown:
     get:
@@ -2802,8 +3505,8 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
-        - { name: year, in: query, schema: { type: string } }
-        - { name: month, in: query, schema: { type: string } }
+        - {name: year, in: query, schema: {type: string}}
+        - {name: month, in: query, schema: {type: string}}
       responses:
         '200':
           description: Category percentages
@@ -2811,10 +3514,14 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: object
-                    additionalProperties: { type: number, format: float }
+                    additionalProperties:
+                      type: number
+                      format: float
 
   /api/auth/v1/reports/savings-rate:
     get:
@@ -2824,7 +3531,7 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
-        - { name: months, in: query, schema: { type: integer, default: 6 } }
+        - {name: months, in: query, schema: {type: integer, default: 6}}
       responses:
         '200':
           description: Savings rate data
@@ -2832,17 +3539,25 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
                     items:
                       type: object
                       properties:
-                        month: { type: integer }
-                        year: { type: integer }
-                        savings_rate: { type: number, format: float }
-                        net_savings: { type: number }
-                        income: { type: number }
+                        month:
+                          type: integer
+                        year:
+                          type: integer
+                        savings_rate:
+                          type: number
+                          format: float
+                        net_savings:
+                          type: number
+                        income:
+                          type: number
 
   /api/auth/v1/reports/net-worth:
     get:
@@ -2852,7 +3567,7 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
-        - { name: months, in: query, schema: { type: integer, default: 12 } }
+        - {name: months, in: query, schema: {type: integer, default: 12}}
       responses:
         '200':
           description: Net worth data
@@ -2860,15 +3575,21 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: array
                     items:
                       type: object
                       properties:
-                        month: { type: integer }
-                        year: { type: integer }
-                        net_worth: { type: number, format: float }
+                        month:
+                          type: integer
+                        year:
+                          type: integer
+                        net_worth:
+                          type: number
+                          format: float
 
   /api/auth/v1/reports/month-comparison:
     get:
@@ -2884,6 +3605,8 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - data
                 properties:
                   data:
                     type: object
@@ -2891,28 +3614,38 @@ paths:
                       current_month:
                         type: object
                         properties:
-                          month: { type: integer }
-                          year: { type: integer }
-                          income: { type: number }
-                          expense: { type: number }
+                          month:
+                            type: integer
+                          year:
+                            type: integer
+                          income:
+                            type: number
+                          expense:
+                            type: number
                       previous_month:
                         type: object
                         properties:
-                          month: { type: integer }
-                          year: { type: integer }
-                          income: { type: number }
-                          expense: { type: number }
-                      income_change_pct: { type: number, format: float }
-                      expense_change_pct: { type: number, format: float }
+                          month:
+                            type: integer
+                          year:
+                            type: integer
+                          income:
+                            type: number
+                          expense:
+                            type: number
+                      income_change_pct:
+                        type: number
+                        format: float
+                      expense_change_pct:
+                        type: number
+                        format: float
 
   /api/auth/v1/reports/income-expense-trend:
     get:
       tags: [Reports]
       summary: "12-month income / expense / savings trend for a given year"
       description: >
-        Returns one entry per calendar month (January–December) regardless of
-        whether the user has transactions. Months with no data have 0 values.
-        Defaults to the current year when `year` is omitted.
+        Returns one entry per calendar month (January–December) regardless of whether the user has transactions. Months with no data have 0 values. Defaults to the current year when `year` is omitted.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2929,7 +3662,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IncomeExpenseTrendResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/IncomeExpenseTrendResponse'
         '500':
           description: Internal server error
           content:
@@ -2941,9 +3679,7 @@ paths:
       tags: [Reports]
       summary: "12-month cumulative net worth history for a given year"
       description: >
-        Calculates cumulative (income − expense) summed month by month for the
-        requested year. Starts from 0 at January — does NOT include history
-        from prior years. Months with no transactions contribute 0.
+        Calculates cumulative (income − expense) summed month by month for the requested year. Starts from 0 at January — does NOT include history from prior years. Months with no transactions contribute 0.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2960,7 +3696,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/NetWorthHistoryResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NetWorthHistoryResponse'
         '500':
           description: Internal server error
           content:
@@ -2972,8 +3713,7 @@ paths:
       tags: [Reports]
       summary: "12-month savings rate % history for a given year"
       description: >
-        Returns (income − expense) / income * 100 per month.
-        Rate is 0 when income is 0 for that month.
+        Returns (income − expense) / income * 100 per month. Rate is 0 when income is 0 for that month.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2990,7 +3730,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SavingsRateHistoryResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SavingsRateHistoryResponse'
         '500':
           description: Internal server error
           content:
@@ -3002,10 +3747,7 @@ paths:
       tags: [Reports]
       summary: "Month-over-month comparison with savings delta (frontend format)"
       description: >
-        Compares the requested month against the prior month. Unlike
-        `/reports/month-comparison`, this endpoint accepts explicit `month` and
-        `year` parameters and includes a `savings` field and `savings_pct` in
-        `changes`. Defaults to current month/year.
+        Compares the requested month against the prior month. Unlike `/reports/month-comparison`, this endpoint accepts explicit `month` and `year` parameters and includes a `savings` field and `savings_pct` in `changes`. Defaults to current month/year.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -3029,7 +3771,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MonthComparisonV2Response'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MonthComparisonV2Response'
         '500':
           description: Internal server error
           content:
@@ -3041,10 +3788,7 @@ paths:
       tags: [Transactions]
       summary: "Expense breakdown by category with totals and labels (pie chart)"
       description: >
-        Returns per-category expense aggregation for the given month/year.
-        Includes human-readable `label`, absolute `total`, `percentage`, and
-        `transaction_count`. Sorted by total descending.
-        Use this instead of `/reports/category-breakdown` for chart components.
+        Returns per-category expense aggregation for the given month/year. Includes human-readable `label`, absolute `total`, `percentage`, and `transaction_count`. Sorted by total descending. Use this instead of `/reports/category-breakdown` for chart components.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -3068,7 +3812,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CategoryBreakdownResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CategoryBreakdownResponse'
         '500':
           description: Internal server error
           content:
@@ -3082,16 +3831,9 @@ paths:
       tags: [AI Coach]
       summary: Calculate personalized financial health score
       description: >
-        Returns a rule-based financial health score (0–100) derived from the
-        authenticated user's current month transactions, budget usage, and goal
-        progress. Responds 200 even when the user has no data (defaults to
-        neutral/full scores).
+        Returns a rule-based financial health score (0–100) derived from the authenticated user's current month transactions, budget usage, and goal progress. Responds 200 even when the user has no data (defaults to neutral/full scores).
 
-        **Scoring formula:**
-        - savings_score = min(savings_rate / 0.20 * 40, 40) — full 40 pts at 20% savings rate
-        - budget_score = budget_adherence * 30
-        - goal_score = goal_progress * 30
-        - total = round(sum)
+        **Scoring formula:** - savings_score = min(savings_rate / 0.20 * 40, 40) — full 40 pts at 20% savings rate - budget_score = budget_adherence * 30 - goal_score = goal_progress * 30 - total = round(sum)
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -3101,7 +3843,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FinancialHealthResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FinancialHealthResponse'
         '500':
           description: Internal server error
           content:
@@ -3113,9 +3860,7 @@ paths:
       tags: [AI Coach]
       summary: Personalized financial insights (rule-based)
       description: >
-        Generates up to 5 insights from the user's goals, budget usage, and
-        recent transaction trends. Returns a `no_data` insight when there is
-        insufficient data.
+        Generates up to 5 insights from the user's goals, budget usage, and recent transaction trends. Returns a `no_data` insight when there is insufficient data.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -3139,7 +3884,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/InsightsResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/InsightsResponse'
         '500':
           description: Internal server error
           content:
@@ -3151,13 +3901,9 @@ paths:
       tags: [AI Coach]
       summary: Personalized financial recommendations (rule-based)
       description: >
-        Returns up to 4 ranked recommendations derived from the user's savings
-        rate, budget usage, and upcoming goal deadlines. Rules:
+        Returns up to 4 ranked recommendations derived from the user's savings rate, budget usage, and upcoming goal deadlines. Rules:
 
-        1. savings_rate < 10% → recommend increasing to 20%
-        2. Any budget ≥ 90% used → recommend reviewing that category
-        3. Goal deadline < 60 days + progress < 80% → recommend boosting contributions
-        4. No matches → returns a "keep up the good work" placeholder
+        1. savings_rate < 10% → recommend increasing to 20% 2. Any budget ≥ 90% used → recommend reviewing that category 3. Goal deadline < 60 days + progress < 80% → recommend boosting contributions 4. No matches → returns a "keep up the good work" placeholder
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -3167,9 +3913,40 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RecommendationsResponse'
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RecommendationsResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema: { '$ref': '#/components/schemas/Error' }
+  /api/auth/v1/ai-coach/context:
+    get:
+      tags:
+        - Insights
+      summary: Everything the AI Coach page shows, in one response
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: AI Coach context
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AICoachContext'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'

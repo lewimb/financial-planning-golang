@@ -98,7 +98,7 @@ chatUC      := usecase.NewChatUseCase(txRepo, budgetRepo, goalRepo)
 |--------|------|------|-------------|
 | POST | `/api/v1/register` | No | Register user |
 | POST | `/api/v1/login` | No | Login, returns JWT |
-| GET | `/api/v1/users` | No | List all users |
+| GET | `/api/auth/v1/users` | JWT | List all users |
 | GET | `/api/auth/v1/transactions` | JWT | List transactions (paginated, filterable) |
 | POST | `/api/auth/v1/transactions` | JWT | Create transaction |
 | PUT | `/api/auth/v1/transactions/:id` | JWT | Update transaction |
@@ -157,12 +157,22 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 
 - **AI Chatbot** — `POST /chat` body: `{"message": "your question"}`. The use case fetches the user's current financial data, builds a context prompt, and calls the Gemini REST API (`gemini-2.0-flash`). Returns 503 if `GEMINI_API_KEY` is not set. Responds in the language the user writes in.
 
+## Response Envelope
+
+Every JSON response goes through the helpers in `internal/delivery/http/handler/response.go` — never call `c.JSON` in a handler.
+
+- Success: `{"data": ..., "message"?: "...", "meta"?: {...}}`. `data` is always present (`[]` for empty lists, `null` when nothing is left to return). `message` on writes only; `meta` for list totals/counters.
+- `ok` (read), `okWithMeta` (list + totals), `done` (write that is not a create), `created` (201, returns the new resource), `accepted` (202).
+- Writes return the resource as stored (repositories use `RETURNING`), not just a message.
+- Errors: `{"error": "...", "reason"?: "..."}`. `respondError` maps the sentinels below; anything else goes to `internalError`, which logs the cause and answers a generic 500. Never put `err.Error()` of an unrecognised error in a response.
+- All JSON keys are snake_case. The contract is `openapi.yaml` (2.0.0); keep it in step with handler changes.
+
 ## Sentinel Errors
 
 Defined in `internal/domain/errors.go`:
 - `ErrNotFound` → 404
 - `ErrConflict` → 409
 - `ErrUnauthorized` → 401
-- `ErrInvalidInput` → 400
+- `ErrInvalidInput` → 400 (use cases return `invalidInput("...")` from `usecase/errors.go`; its message is shown to the user)
 
 Use case-specific errors: `usecase.ErrUserExists`, `usecase.ErrInvalidCredentials`, `usecase.ErrChatUnavailable`, `usecase.ErrUnbalanced`, `usecase.ErrOverAllocated`, `usecase.ErrProfileIncomplete`.

@@ -9,6 +9,70 @@
 
 ---
 
+## 0. Response Format (API 2.0.0)
+
+Every JSON response has one of two shapes. Unwrap `data` once, in one place.
+
+```json
+// Success
+{ "data": <object | array | null>, "message": "Shown on writes only", "meta": { "total": 42 } }
+
+// Error
+{ "error": "Safe to show the user", "reason": "unavailable" }
+```
+
+- **`data` is always present.** Lists are `[]` when empty, never `null`. Deletes and mark-as-read return `"data": null`.
+- **Writes return the resource.** Create/update answer with the object as stored, so you can update local state without refetching.
+- **`message`** appears on writes only. **`meta`** appears on lists that report totals or counters.
+- **Status codes:** `201` when a request creates one resource, `202` for an accepted background job, `200` otherwise.
+- **All keys are snake_case**, including budgets.
+- **`500` always reads `"internal server error"`.** The cause is in the server log, never in the response.
+- **`reason`** is set on 503s from the AI and ML services: `"overloaded"` or `"unavailable"`.
+
+A small helper keeps call sites simple:
+
+```ts
+async function api<T>(res: Response): Promise<{ data: T; message?: string; meta?: Record<string, number> }> {
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error ?? "Request failed");
+  return body;
+}
+```
+
+### Migrating from 1.x
+
+| Endpoint | 1.x | 2.0.0 |
+|---|---|---|
+| `POST /login` | `{ accessToken, user }` | `{ data: { access_token, user } }` |
+| `POST /register` | 200 `{ message }` | 201 `{ data: user, message }` |
+| `GET /transactions` | `{ data, total }` | `{ data, meta: { total, limit, offset } }` |
+| `POST /transactions` | 200 `{ message }` | 201 `{ data: transaction, message }` |
+| `PUT /transactions/:id` | `{ message }` | `{ data: transaction, message }` |
+| `GET /transactions/monthly`, `/monthly-income` | `{ total, message }` | `{ data: { total } }` |
+| `GET /transactions/monthly-summary` | `{ data, months }` | `{ data, meta: { months } }` |
+| `GET /budgets/usage` | bare array (`null` when empty) | `{ data: [...] }` (`[]` when empty) |
+| `GET /budgets/:id` | camelCase (`limitAmount`, …) | snake_case (`limit_amount`, …) |
+| `PUT /budgets/:id` body | camelCase (`limitAmount`, `alertThreshold`) | snake_case (`limit_amount`, `alert_threshold`) |
+| `POST /budgets` | `{ message }` | `{ data: budget, message }` |
+| `POST /goals`, `PUT /goals/:id`, `PATCH /goals/contribute` | `{ message }` | `{ data: goal, message }` |
+| `GET /goals/overview` | `{ message, data }` | `{ data }` |
+| `GET /notifications` | `{ data, unread_count }` | `{ data, meta: { unread_count } }` |
+| `PUT /notifications/preferences`, `POST /notification-settings` | `{ message }` | `{ data: preferences, message }` |
+| `GET /activity` | `{ data, total }` | `{ data, meta: { total, limit, offset } }` |
+| `GET /users` | `{ data, status, message }` | `{ data }` |
+| `PATCH /users/profile` | `{ user }` | `{ data, message }` |
+| `POST /chat` | `{ reply }` | `{ data: { reply } }` |
+| `GET /ml/*`, `POST /ml/forecast/start` | bare object | `{ data: ... }` |
+| `GET /financial-health`, `/insights`, `/recommendations`, `/ai-coach/context` | bare object | `{ data: ... }` |
+| `GET /reports/income-expense-trend`, `/networth-history`, `/savings-rate-history` | `{ year, data: [...] }` | `{ data: { year, points: [...] } }` |
+| `GET /transactions/category-breakdown` | `{ period, total_expense, data: [...] }` (`period` keys were `Month`/`Year`) | `{ data: { period: { month, year }, total_expense, categories: [...] } }` |
+| `GET /reports/month-comparison-v2` | bare object | `{ data: ... }` |
+| `POST /budget-plans/:id/activate` | `{ message }` | `{ data: plan, message }` |
+| 401 "missing Authorization" | `{ message, code }` | `{ error }` |
+| Unknown route, panic | plain text / empty body | `{ error }` |
+
+---
+
 ## 1. App Overview
 
 AI Financial Planning app. Users:
@@ -34,11 +98,14 @@ POST /api/v1/register
 // Request
 { "email": "user@example.com", "password": "secret123", "name": "John" }
 
-// Response 200
-{ "message": "User registered successfully" }
+// Response 201
+{
+  "data": { "id": 7, "email": "user@example.com", "name": "John", "created_at": "2026-05-19T10:00:00Z" },
+  "message": "User created successfully"
+}
 
 // Error 409 — email already in use
-{ "error": "already exists" }
+{ "error": "User already exists" }
 ```
 
 ---
@@ -55,10 +122,14 @@ POST /api/v1/login
 
 // Response 200
 {
-  "message": "Login Successfully",
-  "status": "200",
-  "data": { "token": "eyJhbGci..." }
+  "data": {
+    "access_token": "eyJhbGci...",
+    "user": { "id": 7, "email": "user@example.com", "name": "John" }
+  }
 }
+
+// Error 400 — wrong email or password
+{ "error": "invalid email or password" }
 ```
 
 The server also sets an `accessToken` httpOnly cookie. Read from the cookie in protected route loaders — never prompt users to paste tokens.
@@ -97,7 +168,7 @@ POST /api/auth/v1/financial-profile
 
 // Response 200
 {
-  "message": "profile saved",
+  "message": "Profile saved",
   "data": {
     "monthly_income": 8000000,
     "fixed_expenses": 3000000,
@@ -162,14 +233,16 @@ All query params optional. `limit=0` returns all records.
       "category": "Food",
       "type": "EXPENSE",
       "date": "2026-05-01T00:00:00Z",
-      "description": "Lunch"
+      "description": "Lunch",
+      "is_recurring": false
     }
   ],
-  "total": 42
+  "meta": { "total": 42, "limit": 10, "offset": 0 }
 }
 ```
 
-`total` = total matching records (not page count). Pages = `Math.ceil(total / limit)`.
+`meta.total` = total matching records (not page count). Pages = `Math.ceil(meta.total / meta.limit)`.
+A non-numeric `month` or `year` is a 400.
 
 ---
 
@@ -189,8 +262,12 @@ POST /api/auth/v1/transactions
   "description": "Lunch"
 }
 
-// Response 200
-{ "message": "Transaction created successfully" }
+// Response 201 — the transaction as stored
+{
+  "data": { "id": 43, "amount": 500000, "category": "Food", "type": "EXPENSE",
+            "date": "2026-05-01T00:00:00Z", "description": "Lunch", "is_recurring": false },
+  "message": "Transaction created successfully"
+}
 ```
 
 `type` must be `"INCOME"` or `"EXPENSE"` (case-insensitive, normalized server-side).
@@ -203,7 +280,7 @@ POST /api/auth/v1/transactions
 PUT /api/auth/v1/transactions/:id
 ```
 
-Same body as create. Returns `{ "message": "..." }`.
+Same body as create. Returns `{ "data": <transaction>, "message": "Transaction updated successfully" }`; 404 if it does not exist.
 
 ---
 
@@ -215,7 +292,7 @@ DELETE /api/auth/v1/transactions/:id
 
 ```json
 // Response 200
-{ "message": "Transaction deleted successfully" }
+{ "data": null, "message": "Transaction deleted successfully" }
 ```
 
 ---
@@ -229,7 +306,7 @@ GET /api/auth/v1/transactions/monthly-income   → total income this month
 
 ```json
 // Response
-{ "total": 3200000, "message": "success" }
+{ "data": { "total": 3200000 } }
 ```
 
 ---
@@ -280,8 +357,9 @@ POST /api/auth/v1/budgets
   "alert_threshold": 80
 }
 
-// Response 201
-{ "message": "Budget created successfully" }
+// Response 201 — the budget as stored
+{ "data": { "id": 5, "category": "Food", "limit_amount": 2000000, "...": "same shape as List" },
+  "message": "Budget created successfully" }
 ```
 
 `period`: `"MONTHLY"` or `"YEARLY"`. For `MONTHLY`, include `month` (1–12).
@@ -295,8 +373,8 @@ GET /api/auth/v1/budgets/usage?year=2026&month=5
 ```
 
 ```json
-// Response — direct array (no wrapper object)
-[
+// Response — [] when there are no budgets
+{ "data": [
   {
     "budget_id": 1,
     "category": "Food",
@@ -309,7 +387,7 @@ GET /api/auth/v1/budgets/usage?year=2026&month=5
     "status": "SAFE",
     "change_percent": -5.2
   }
-]
+] }
 ```
 
 `status` values: `SAFE` / `WARNING` (>= alert_threshold%) / `EXCEEDED` (>= 100%).
@@ -322,7 +400,7 @@ GET /api/auth/v1/budgets/usage?year=2026&month=5
 GET /api/auth/v1/budgets/:id
 ```
 
-> ⚠️ **camelCase inconsistency:** This endpoint returns camelCase fields (`userId`, `limitAmount`, `alertThreshold`, `createdAt`). All other budget endpoints use snake_case. Map to snake_case when normalizing state client-side.
+Returns `{ "data": <budget> }` in the same snake_case shape as List. Another user's budget is 404.
 
 ---
 
@@ -334,11 +412,10 @@ PUT /api/auth/v1/budgets/:id
 
 ```json
 // Request — send only what changes; zero means "keep existing"
-// ⚠️ camelCase body (known backend inconsistency — matches GET /budgets/:id)
-{ "limitAmount": 2500000, "alertThreshold": 75 }
+{ "limit_amount": 2500000, "alert_threshold": 75 }
 
-// Response 200 — snake_case
-{ "data": { ...updated budget in snake_case... } }
+// Response 200
+{ "data": { ...the budget as stored... }, "message": "Budget updated successfully" }
 ```
 
 ---
@@ -348,6 +425,8 @@ PUT /api/auth/v1/budgets/:id
 ```
 DELETE /api/auth/v1/budgets/:id
 ```
+
+Returns `{ "data": null, "message": "Budget deleted successfully" }`.
 
 ---
 
@@ -396,8 +475,9 @@ POST /api/auth/v1/goals
   "deadline": "2026-12-31T00:00:00Z"
 }
 
-// Response 201
-{ "message": "Goal created successfully" }
+// Response 201 — the goal as stored
+{ "data": { "id": 4, "name": "Emergency Fund", "...": "same shape as List" },
+  "message": "Goal created successfully" }
 ```
 
 ---
@@ -408,7 +488,7 @@ POST /api/auth/v1/goals
 PUT /api/auth/v1/goals/:id
 ```
 
-Same body as create. If `target_amount < current_amount`, target is NOT lowered.
+Same body as create. If `target_amount < current_amount`, target is NOT lowered. Returns `{ "data": <goal>, "message": "Goal updated successfully" }`.
 
 ---
 
@@ -418,7 +498,7 @@ Same body as create. If `target_amount < current_amount`, target is NOT lowered.
 DELETE /api/auth/v1/goals/:id
 ```
 
-Permanent (no soft delete for goals).
+Permanent (no soft delete for goals). Returns `{ "data": null, "message": "Goal deleted successfully" }`.
 
 ---
 
@@ -432,8 +512,8 @@ PATCH /api/auth/v1/goals/contribute
 // Request — sets current_amount directly (not an increment)
 { "goal_id": 1, "contribution": 5000000 }
 
-// Response 200
-{ "message": "Contribution successful" }
+// Response 200 — the goal after the contribution (status may now be COMPLETED)
+{ "data": { ...goal... }, "message": "Contribution successful" }
 ```
 
 If `contribution >= target_amount`, goal auto-completes (status → `COMPLETED`).  
@@ -452,7 +532,6 @@ GET /api/auth/v1/goals/overview
 ```json
 // Response
 {
-  "message": "success",
   "data": {
     "total_goals": 3,
     "savings": 8000000,
@@ -512,7 +591,9 @@ No params — always uses current month on the server.
 
 All four endpoints are GET — the backend fetches transactions and calls the ML service internally. Frontend never sends transaction data to ML.
 
-> **503 handling:** All ML endpoints return 503 when the Python ML service is unreachable. Show a "ML insights unavailable" state rather than an error page. ML service must be running at port 8000.
+> **503 handling:** All ML endpoints return 503 `{ "error": "ML service unavailable", "reason": "unavailable" }` when the Python ML service is unreachable. Show a "ML insights unavailable" state rather than an error page. ML service must be running at port 8000.
+>
+> Every example below is the content of `data`: the full response is `{ "data": { ... } }`.
 
 ### Spending Analysis
 
@@ -626,10 +707,10 @@ POST /api/auth/v1/chat
 { "message": "Berapa pengeluaran saya bulan ini?" }
 
 // Response 200
-{ "reply": "Pengeluaran Anda bulan ini adalah Rp 3.200.000." }
+{ "data": { "reply": "Pengeluaran Anda bulan ini adalah Rp 3.200.000." } }
 
-// Error 503 — Gemini API key not configured
-{ "error": "AI service unavailable" }
+// Error 503 — Gemini unavailable or overloaded
+{ "error": "AI service unavailable", "reason": "unavailable" }
 ```
 
 The AI has access to: current month income/expense, budget status, active goals, and the user's financial profile.  
@@ -697,21 +778,20 @@ Frontend receives structured JSON
 | `401` | Not authenticated — redirect to login |
 | `404` | Resource not found (or profile not set up) |
 | `409` | Conflict — duplicate resource |
-| `500` | Server error — show generic message |
-| `503` | External service (Gemini / ML) unavailable — show feature-specific fallback |
+| `500` | Server error — body is always `{ "error": "internal server error" }` |
+| `503` | External service (Gemini / ML) unavailable — show feature-specific fallback; `reason` says why |
 
-All errors return: `{ "error": "description" }`
+All errors return `{ "error": "description" }`, plus `reason` on 503s. This includes 401s from the auth middleware, unknown routes (404) and server panics (500).
 
 ---
 
 ## 14. Known API Quirks
 
-- **Budget camelCase inconsistency:** `PUT /budgets/:id` request body uses camelCase (`limitAmount`, `alertThreshold`). `GET /budgets/:id` response is also camelCase. All other budget endpoints (list, create, usage) use snake_case. This is a backend inconsistency — handle it field-by-field, don't assume uniform casing.
-- **Budget usage endpoint** returns a raw **array** — no `{ data: [...] }` wrapper.
 - **Goal contribution** sets `current_amount` directly — not an increment. To add Rp 200k to an existing Rp 3M goal, send `{ goal_id: 1, contribution: 3200000 }`.
 - **`/goals/overview` goals array** is identical to `/goals/milestones`. Avoid both calls — use the overview data for milestones.
-- **Pagination:** `GET /transactions?limit=10&offset=0`. Total pages = `Math.ceil(total / limit)`.
+- **Pagination:** `GET /transactions?limit=10&offset=0`. Total pages = `Math.ceil(meta.total / meta.limit)`.
 - **ML timeouts:** forecast up to 60 s (show persistent skeleton); analysis, anomaly, insights up to 10 s (standard loading state). Never auto-retry ML endpoints.
 - **ML anomaly `summary` removed:** response no longer includes a `summary` string — derive display text from `anomalies.length` client-side.
 - **Profile goals vs savings goals:** `financial_goals` in the profile (strings like `"house"`) are different from Goals (savings targets with amounts and deadlines).
-- **`/api/v1/users`** — unauthenticated endpoint. Internal debug use only; do not expose in production UI.
+- **`GET /api/auth/v1/users`** lists every user to any logged-in user. Internal debug use only; do not expose in production UI.
+- **`GET /reports/category-breakdown`** returns `data` as an object keyed by category name (`{ "Makanan": 50000 }`), not an array.
