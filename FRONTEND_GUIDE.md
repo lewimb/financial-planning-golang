@@ -2,11 +2,9 @@
 
 **Base URL:** `http://localhost:8080`  
 **Interactive docs:** `http://localhost:8080/swagger` — every route, with "Try it out" (click **Authorize** and paste the `access_token` from login).  
-**Auth:** All `/api/auth/v1/…` routes require a JWT. Send it as:
-- `Authorization: Bearer <token>` header, **or**
-- `accessToken` cookie (set automatically on login)
+**Auth:** All `/api/auth/v1/…` routes require `Authorization: Bearer <token>`. The token is `data.access_token` from login and expires after 1 hour; on a 401, send the user back to login.
 
-> **Cookie-first:** The server sets `accessToken` as an httpOnly cookie on login. In React Router v7, read the cookie server-side via `tokenParser(request)` and forward it as a `Bearer` header to all backend calls. Do **not** store the token in `localStorage`.
+> **No cookie.** The backend neither sets nor reads an auth cookie. How the frontend keeps the token between page loads is up to the frontend.
 
 ---
 
@@ -133,7 +131,7 @@ POST /api/v1/login
 { "error": "invalid email or password" }
 ```
 
-The server also sets an `accessToken` httpOnly cookie. Read from the cookie in protected route loaders — never prompt users to paste tokens.
+Send `data.access_token` as `Authorization: Bearer <token>` on every protected request. The server sets no cookie.
 
 ---
 
@@ -757,7 +755,7 @@ Redirect to Dashboard
 
 ```
 Frontend
-  ↓ accessToken cookie (httpOnly) or Authorization: Bearer <token>
+  ↓ Authorization: Bearer <token>
 Go Backend (port 8080)
   ├── Reads/writes PostgreSQL (transactions, budgets, goals, profile)
   ├── Calls ML Service (port 8000) for analysis, anomaly, forecast, insights

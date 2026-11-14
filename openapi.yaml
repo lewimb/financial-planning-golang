@@ -4,8 +4,10 @@ info:
   version: 2.0.0
   description: |-
     REST API for the Financial Planning backend (Go/Gin).
-    All `/api/auth/v1/…` routes require a valid JWT supplied either as an
-    `accessToken` cookie or a `Bearer` token in the `Authorization` header.
+    All `/api/auth/v1/…` routes require a valid JWT in the
+    `Authorization: Bearer <token>` header. The token comes from
+    `POST /api/v1/login` (`data.access_token`) and expires after 1 hour.
+    No cookie is set or read.
 
     **Response envelope (2.0.0).** Every JSON response has one of two shapes.
 
@@ -35,10 +37,6 @@ servers:
 
 components:
   securitySchemes:
-    cookieAuth:
-      type: apiKey
-      in: cookie
-      name: accessToken
     bearerAuth:
       type: http
       scheme: bearer
@@ -115,7 +113,7 @@ components:
       properties:
         access_token:
           type: string
-          description: JWT for the Authorization header. Also set as the accessToken cookie.
+          description: 'JWT for the `Authorization: Bearer` header. Expires after 1 hour.'
         user:
           type: object
           properties:
@@ -1353,7 +1351,7 @@ paths:
       tags: [Auth]
       summary: Login and receive JWT
       description: >
-        On success the JWT is returned in the response body **and** set as an `accessToken` cookie (1-hour expiry). Subsequent requests may use either the cookie or an `Authorization: Bearer <token>` header.
+        Returns the JWT in `data.access_token`. Send it as `Authorization: Bearer <token>` on every `/api/auth/v1/…` request; it expires after 1 hour. The server sets no cookie.
       requestBody:
         required: true
         content:
@@ -1385,7 +1383,6 @@ paths:
       tags: [Transactions]
       summary: List transactions (paginated, filterable)
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: month
@@ -1437,7 +1434,6 @@ paths:
       tags: [Transactions]
       summary: Create a transaction
       security:
-        - cookieAuth: []
         - bearerAuth: []
       requestBody:
         required: true
@@ -1474,7 +1470,6 @@ paths:
       summary: Current month total expenses
       description: Returns the sum of all EXPENSE transactions for the current calendar month.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -1501,7 +1496,6 @@ paths:
       summary: Current month total income
       description: Returns the sum of all INCOME transactions for the current calendar month.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -1527,7 +1521,6 @@ paths:
       tags: [Transactions]
       summary: Update a transaction
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: id
@@ -1574,7 +1567,6 @@ paths:
       tags: [Transactions]
       summary: Soft-delete a transaction
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: id
@@ -1608,9 +1600,8 @@ paths:
       tags: [Budgets]
       summary: List budgets
       description: >
-        Response fields use **snake_case** (`user_id`, `limit_amount`, `alert_threshold`, `created_at`). See `BudgetListItem` schema.
+        Returns `{"data": [Budget]}`, `[]` when there are none.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: category
@@ -1654,7 +1645,6 @@ paths:
       tags: [Budgets]
       summary: Create a budget
       security:
-        - cookieAuth: []
         - bearerAuth: []
       requestBody:
         required: true
@@ -1696,9 +1686,8 @@ paths:
       tags: [Budgets]
       summary: Budget usage with SAFE / WARNING / EXCEEDED status
       description: >
-        Compares current-period spending against limit_amount and alert_threshold. Returns a **direct JSON array** (not wrapped in `{"data": ...}`).
+        Compares current-period spending against limit_amount and alert_threshold. Returns `{"data": [...]}`, `[]` when the user has no budgets.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: year
@@ -1746,7 +1735,6 @@ paths:
       description: >
         Scoped to the authenticated user: another user's budget is 404.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: id
@@ -1785,7 +1773,6 @@ paths:
       description: >
         Partial update — omitted fields keep their existing values. Zero values for `limit_amount` / `alert_threshold` are treated as "no change" (see `NULLIF` in repo). Returns the budget as stored.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: id
@@ -1832,7 +1819,6 @@ paths:
       tags: [Budgets]
       summary: Soft-delete a budget
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: id
@@ -1865,7 +1851,6 @@ paths:
         - Budget Plans
       summary: Create a month's zero-based budget plan
       security:
-        - cookieAuth: []
         - bearerAuth: []
       description: base_income is copied from the financial profile, which must have monthly_income > 0.
       requestBody:
@@ -1925,7 +1910,6 @@ paths:
         - Budget Plans
       summary: Get a month's plan with derived totals
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: year
@@ -1976,7 +1960,6 @@ paths:
         - Budget Plans
       summary: Replace the whole item set
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: id
@@ -2038,7 +2021,6 @@ paths:
         - Budget Plans
       summary: Enforce the zero-based rule and activate
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: id
@@ -2093,7 +2075,6 @@ paths:
         - Budget Plans
       summary: AI-suggested allocation (nothing is saved)
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: id
@@ -2138,7 +2119,6 @@ paths:
       tags: [Goals]
       summary: List goals
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: active
@@ -2173,7 +2153,6 @@ paths:
       tags: [Goals]
       summary: Create a goal
       security:
-        - cookieAuth: []
         - bearerAuth: []
       requestBody:
         required: true
@@ -2215,7 +2194,6 @@ paths:
       tags: [Goals]
       summary: Goal overview — active count, total savings, upcoming milestones
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -2241,7 +2219,6 @@ paths:
       tags: [Goals]
       summary: Next 4 upcoming milestones (deadline ascending, not yet completed)
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -2272,7 +2249,6 @@ paths:
       description: >
         **Sets** `current_amount` to the supplied `contribution` value — it does not add to the existing amount. Auto-completes the goal when `contribution >= target_amount`. Contribution must not exceed all-time net savings.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       requestBody:
         required: true
@@ -2314,7 +2290,6 @@ paths:
       tags: [Goals]
       summary: Get goal by ID
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: id
@@ -2353,7 +2328,6 @@ paths:
       description: >
         If new `target_amount` is less than `current_amount`, the target is NOT updated (prevents setting a target below what was already saved). Deadline is updated unconditionally.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: id
@@ -2402,7 +2376,6 @@ paths:
       description: >
         Unlike transactions and budgets, goals are permanently deleted (no soft-delete / `deleted_at`).
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: id
@@ -2438,7 +2411,6 @@ paths:
       description: >
         Returns current-month income, expense, all-time net savings, budget status counts, goal progress counts, and list of active goals. No query parameters — always uses server-side `time.Now()`.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -2467,7 +2439,6 @@ paths:
       description: >
         Sends a natural-language question to Gemini 2.0 Flash with the user's current financial context (monthly income/expense, budget status, active goals). The conversation is persisted to `ai_logs`. Responds in the same language the user writes in. Requires `GEMINI_API_KEY` to be set on the server — returns 503 otherwise.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       requestBody:
         required: true
@@ -2511,7 +2482,6 @@ paths:
         - Chat
       summary: AI chatbot, streamed as server-sent events
       security:
-        - cookieAuth: []
         - bearerAuth: []
       description: 'Not JSON. Emits `message` events with `{"content": chunk}`, then one `done` event (`{}`) or one `error` event with the same `{"error", "reason"}` shape as JSON errors.'
       requestBody:
@@ -2542,7 +2512,6 @@ paths:
       description: >
         Fetches the authenticated user's transactions, forwards them to the ML service (`POST /analysis`), and returns aggregated spending statistics. Filters by `year` and/or `month` when provided. Backed by Facebook Prophet / Pandas. Timeout: 5 s. Returns 503 when the ML service is unreachable.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: year
@@ -2592,7 +2561,6 @@ paths:
       description: >
         Fetches the authenticated user's transactions, forwards them to the ML service (`POST /anomaly`), and returns days with statistically unusual spending. Uses IsolationForest (scikit-learn). Requires at least 5 unique expense days — returns an empty anomaly list otherwise. Filters by `year` and/or `month` when provided. Timeout: 10 s. Returns 503 when the ML service is unreachable.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: year
@@ -2642,7 +2610,6 @@ paths:
       description: >
         Fetches the authenticated user's transactions, forwards them to the ML service (`POST /forecast?periods=N`), and returns a day-by-day spending forecast. Uses Facebook Prophet. `periods` is clamped to [1, 365] and defaults to 30. Accuracy improves significantly with 30+ days of history. Filters by `year` and/or `month` when provided. Timeout: 60 s. Returns 503 when the ML service is unreachable.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: periods
@@ -2698,7 +2665,6 @@ paths:
         - ML
       summary: Start an asynchronous forecast job
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: periods
@@ -2745,7 +2711,6 @@ paths:
         - ML
       summary: Poll a forecast job
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: job_id
@@ -2786,7 +2751,6 @@ paths:
       description: >
         Fetches the authenticated user's transactions, forwards them to the ML service (`POST /insights`), and returns category-level spending insights. Returns the top spending category, percentage breakdown across categories, and the category with a statistically unusual spending day (z-score > 2.0, ddof=1). Spike detection requires at least 2 distinct days per category. Filters by `year` and/or `month` when provided. Timeout: 10 s. Returns 503 when the ML service is unreachable.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: year
@@ -2836,7 +2800,6 @@ paths:
       description: >
         Upserts the authenticated user's financial profile. Creates on first call, updates on subsequent calls. Goals list is fully replaced on every call — send the complete desired list each time. Returns the saved profile including the computed `net_available` field (monthly_income − fixed_expenses − debt).
       security:
-        - cookieAuth: []
         - bearerAuth: []
       requestBody:
         required: true
@@ -2914,7 +2877,6 @@ paths:
       description: >
         Returns the authenticated user's financial profile including all goals and the computed `net_available` field. Returns 404 if the user has not yet completed onboarding (profile not created).
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -2986,7 +2948,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       security:
-        - cookieAuth: []
         - bearerAuth: []
 
   /api/auth/v1/users/me:
@@ -2994,7 +2955,6 @@ paths:
       tags: [Auth]
       summary: Get current authenticated user
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -3022,7 +2982,6 @@ paths:
       description: >
         Updates first_name, last_name, and/or phone for the authenticated user. All fields are optional — only supplied non-null fields are written. Email is NOT updatable via this endpoint.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       requestBody:
         required: true
@@ -3070,7 +3029,6 @@ paths:
       tags: [Transactions]
       summary: Monthly income/expense summary (for DashboardGraph)
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - {name: months, in: query, schema: {type: integer, default: 6, minimum: 1, maximum: 24}}
@@ -3110,7 +3068,6 @@ paths:
       tags: [Transactions]
       summary: Export transactions as CSV
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - {name: month, in: query, schema: {type: string}}
@@ -3127,7 +3084,6 @@ paths:
       tags: [Transactions]
       summary: Bulk import transactions (max 500)
       security:
-        - cookieAuth: []
         - bearerAuth: []
       requestBody:
         required: true
@@ -3176,7 +3132,6 @@ paths:
       tags: [Chat]
       summary: Get AI chat history
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -3206,7 +3161,6 @@ paths:
       tags: [Chat]
       summary: Clear chat history
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -3220,7 +3174,6 @@ paths:
       tags: [Notifications]
       summary: List notifications
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - {name: unread_only, in: query, schema: {type: boolean, default: false}}
@@ -3274,7 +3227,6 @@ paths:
       tags: [Notifications]
       summary: Mark all notifications as read
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -3288,7 +3240,6 @@ paths:
       tags: [Notifications]
       summary: Mark one notification as read
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - {name: id, in: path, required: true, schema: {type: integer}}
@@ -3304,7 +3255,6 @@ paths:
       tags: [Notifications]
       summary: Delete a notification
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - {name: id, in: path, required: true, schema: {type: integer}}
@@ -3325,7 +3275,6 @@ paths:
       tags: [Notifications]
       summary: Get notification preferences
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -3343,7 +3292,6 @@ paths:
       tags: [Notifications]
       summary: Update notification preferences
       security:
-        - cookieAuth: []
         - bearerAuth: []
       requestBody:
         required: true
@@ -3374,7 +3322,6 @@ paths:
       summary: Get notification settings (alias for /notifications/preferences)
       description: Frontend-compatible alias. Identical response to GET /notifications/preferences.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -3393,7 +3340,6 @@ paths:
       summary: Save notification settings (alias for PUT /notifications/preferences)
       description: Frontend-compatible alias using POST instead of PUT.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       requestBody:
         required: true
@@ -3423,7 +3369,6 @@ paths:
       tags: [Activity]
       summary: Get activity/audit log
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - {name: limit, in: query, schema: {type: integer, default: 20, maximum: 100}}
@@ -3471,7 +3416,6 @@ paths:
       tags: [Reports]
       summary: Monthly income/expense for Reports Overview
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - {name: months, in: query, schema: {type: integer, default: 6}}
@@ -3504,7 +3448,6 @@ paths:
       tags: [Reports]
       summary: Expense breakdown by category as percentages
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - {name: year, in: query, schema: {type: string}}
@@ -3530,7 +3473,6 @@ paths:
       tags: [Reports]
       summary: Savings rate trend per month
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - {name: months, in: query, schema: {type: integer, default: 6}}
@@ -3566,7 +3508,6 @@ paths:
       tags: [Reports]
       summary: Cumulative net worth trend
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - {name: months, in: query, schema: {type: integer, default: 12}}
@@ -3598,7 +3539,6 @@ paths:
       tags: [Reports]
       summary: Compare current month vs previous month
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -3649,7 +3589,6 @@ paths:
       description: >
         Returns one entry per calendar month (January–December) regardless of whether the user has transactions. Months with no data have 0 values. Defaults to the current year when `year` is omitted.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: year
@@ -3683,7 +3622,6 @@ paths:
       description: >
         Calculates cumulative (income − expense) summed month by month for the requested year. Starts from 0 at January — does NOT include history from prior years. Months with no transactions contribute 0.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: year
@@ -3717,7 +3655,6 @@ paths:
       description: >
         Returns (income − expense) / income * 100 per month. Rate is 0 when income is 0 for that month.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: year
@@ -3751,7 +3688,6 @@ paths:
       description: >
         Compares the requested month against the prior month. Unlike `/reports/month-comparison`, this endpoint accepts explicit `month` and `year` parameters and includes a `savings` field and `savings_pct` in `changes`. Defaults to current month/year.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: month
@@ -3792,7 +3728,6 @@ paths:
       description: >
         Returns per-category expense aggregation for the given month/year. Includes human-readable `label`, absolute `total`, `percentage`, and `transaction_count`. Sorted by total descending. Use this instead of `/reports/category-breakdown` for chart components.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: month
@@ -3837,7 +3772,6 @@ paths:
 
         **Scoring formula:** - savings_score = min(savings_rate / 0.20 * 40, 40) — full 40 pts at 20% savings rate - budget_score = budget_adherence * 30 - goal_score = goal_progress * 30 - total = round(sum)
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -3864,7 +3798,6 @@ paths:
       description: >
         Generates up to 5 insights from the user's goals, budget usage, and recent transaction trends. Returns a `no_data` insight when there is insufficient data.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - name: month
@@ -3907,7 +3840,6 @@ paths:
 
         1. savings_rate < 10% → recommend increasing to 20% 2. Any budget ≥ 90% used → recommend reviewing that category 3. Goal deadline < 60 days + progress < 80% → recommend boosting contributions 4. No matches → returns a "keep up the good work" placeholder
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -3932,7 +3864,6 @@ paths:
         - Insights
       summary: Everything the AI Coach page shows, in one response
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':

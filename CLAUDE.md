@@ -134,10 +134,10 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 
 ## Authentication
 
-- Login returns a JWT (HS256, signed with `SECRET_KEY`) in both the response body and a 1-hour cookie.
-- Middleware parses the token and stores claims in Gin context.
+- Login returns a JWT (HS256, signed with `SECRET_KEY`) in the response body as `data.access_token`. No cookie is set.
+- Middleware reads only the `Authorization: Bearer <token>` header (cookie auth was removed in `9129062`), parses the token and stores claims in Gin context.
 - Use `utils.ClaimId(c)` inside any protected handler to get the authenticated user's ID.
-- JWT has no expiry in the claims — only the cookie expiry enforces session length.
+- The JWT carries a 1-hour `exp` claim (`utils/jwt.go`); an expired token is a 401.
 
 ## Database Access
 
