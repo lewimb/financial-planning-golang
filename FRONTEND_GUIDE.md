@@ -1,6 +1,7 @@
 # Frontend Developer Guide
 
 **Base URL:** `http://localhost:8080`  
+**Interactive docs:** `http://localhost:8080/swagger` — every route, with "Try it out" (click **Authorize** and paste the `access_token` from login).  
 **Auth:** All `/api/auth/v1/…` routes require a JWT. Send it as:
 - `Authorization: Bearer <token>` header, **or**
 - `accessToken` cookie (set automatically on login)

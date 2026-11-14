@@ -21,10 +21,19 @@ type Deps struct {
 	ReportsUC          *usecase.ReportsUseCase
 	InsightsUC         *usecase.InsightsUseCase
 	BudgetPlanUC       *usecase.BudgetPlanUseCase
+	// OpenAPISpec is openapi.yaml. When set, Swagger UI is served at
+	// /swagger; leave it nil to turn the docs off.
+	OpenAPISpec []byte
 }
 
 func Setup(r *gin.Engine, deps Deps) {
 	r.NoRoute(handler.RouteNotFound)
+
+	if len(deps.OpenAPISpec) > 0 {
+		docsH := handler.NewDocsHandler(deps.OpenAPISpec)
+		r.GET("/swagger", docsH.UI)
+		r.GET("/swagger/openapi.yaml", docsH.Spec)
+	}
 
 	userH := handler.NewUserHandler(deps.UserUC)
 	r.POST("/api/v1/register", userH.Register)

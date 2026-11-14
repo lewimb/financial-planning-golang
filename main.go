@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"fmt"
 	"log"
 	"os"
@@ -18,6 +19,11 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 )
+
+// openAPISpec is the API contract, served with Swagger UI at /swagger.
+//
+//go:embed openapi.yaml
+var openAPISpec []byte
 
 func initDB(dbUser, dbPassword, dbName, dbHost, dbPort string) (*sql.DB, error) {
 	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", dbUser, dbPassword, dbHost, dbPort, dbName)
@@ -131,6 +137,12 @@ func main() {
 	r.Use(gin.CustomRecovery(handler.RecoverPanic))
 	r.Use(corsMiddleware())
 	r.Use(skipOptionsLogger())
+	// Swagger UI is on unless ENABLE_SWAGGER=false (e.g. in production).
+	var spec []byte
+	if os.Getenv("ENABLE_SWAGGER") != "false" {
+		spec = openAPISpec
+	}
+
 	delivery.Setup(r, delivery.Deps{
 		UserUC:             userUC,
 		TransactionUC:      txUC,
@@ -145,6 +157,7 @@ func main() {
 		ReportsUC:          reportsUC,
 		InsightsUC:         insightsUC,
 		BudgetPlanUC:       budgetPlanUC,
+		OpenAPISpec:        spec,
 	})
 
 	// Plans activated ahead of time reach the budgets table when their month

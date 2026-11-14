@@ -28,6 +28,8 @@ info:
     All JSON keys are snake_case.
 
 servers:
+  - url: /
+    description: Same server as this page
   - url: http://localhost:8080
     description: Local dev
 

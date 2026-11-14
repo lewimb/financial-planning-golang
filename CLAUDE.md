@@ -30,6 +30,8 @@ go build -o ./tmp/main.exe .
 # Run tests
 go test ./...
 
+# API docs: Swagger UI at http://localhost:8080/swagger (spec at /swagger/openapi.yaml)
+
 # Also run repository tests against a real, migrated throwaway database
 TEST_DATABASE_URL=postgres://user:pass@localhost:5432/fp_test?sslmode=disable go test ./internal/repository/postgres/
 ```
@@ -51,6 +53,7 @@ CORS_ORIGIN=http://localhost:5173
 
 `GEMINI_API_KEY` is used by `ChatUseCase` to call the Gemini REST API for the AI chatbot endpoint.
 `CORS_ORIGIN` sets the `Access-Control-Allow-Origin` header (defaults to `http://localhost:5173`).
+`ENABLE_SWAGGER=false` turns off the Swagger UI at `/swagger` (on by default; turn it off in production).
 
 Database migrations in `db/migrations/` use golang-migrate format (`NNNNN_desc.up.sql` / `.down.sql`). Run them manually or wire up the migrate CLI.
 
@@ -165,7 +168,7 @@ Every JSON response goes through the helpers in `internal/delivery/http/handler/
 - `ok` (read), `okWithMeta` (list + totals), `done` (write that is not a create), `created` (201, returns the new resource), `accepted` (202).
 - Writes return the resource as stored (repositories use `RETURNING`), not just a message.
 - Errors: `{"error": "...", "reason"?: "..."}`. `respondError` maps the sentinels below; anything else goes to `internalError`, which logs the cause and answers a generic 500. Never put `err.Error()` of an unrecognised error in a response.
-- All JSON keys are snake_case. The contract is `openapi.yaml` (2.0.0); keep it in step with handler changes.
+- All JSON keys are snake_case. The contract is `openapi.yaml` (2.0.0), embedded into the binary and served at `/swagger`. Adding, removing or renaming a route without updating it fails `TestOpenAPISpecDocumentsEveryRoute`.
 
 ## Sentinel Errors
 
