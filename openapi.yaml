@@ -58,6 +58,7 @@ components:
           enum:
             - overloaded
             - unavailable
+            - rate_limited
       example:
         error: not found
 
@@ -1356,6 +1357,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          description: 'More than 10 login/register requests a minute from this IP. Retry after the number of seconds in the Retry-After header (reason: rate_limited).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until the limit resets
+              schema:
+                type: integer
 
   /api/v1/login:
     post:
@@ -1363,6 +1375,9 @@ paths:
       summary: Login and receive JWT
       description: >
         Returns the JWT in `data.access_token`. Send it as `Authorization: Bearer <token>` on every `/api/auth/v1/…` request; it expires after 1 hour. The server sets no cookie.
+
+
+        Rate limited: 10 requests a minute per IP (shared with register), and 5 failed logins per email in 15 minutes. A successful login resets the email's count.
       requestBody:
         required: true
         content:
@@ -1382,11 +1397,28 @@ paths:
                   data:
                     $ref: '#/components/schemas/LoginResponse'
         '400':
-          description: Invalid credentials or missing fields
+          description: Missing or invalid fields
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '401':
+          description: Wrong email or password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: 'More than 10 login/register requests a minute from this IP, or 5 failed logins for this email in 15 minutes. Retry after the number of seconds in the Retry-After header (reason: rate_limited).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until the limit resets
+              schema:
+                type: integer
 
   # ── Transactions ─────────────────────────────────────────────────────────────
   /api/auth/v1/transactions:
@@ -2999,32 +3031,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /api/auth/v1/users:
-    get:
-      tags: [Auth]
-      summary: List all users
-      responses:
-        '200':
-          description: User list
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - data
-                properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/UserResponse'
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      security:
-        - bearerAuth: []
 
   /api/auth/v1/users/me:
     get:

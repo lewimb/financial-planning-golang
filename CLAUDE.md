@@ -54,6 +54,7 @@ CORS_ORIGIN=http://localhost:5173
 `GEMINI_API_KEY` is used by `ChatUseCase` to call the Gemini REST API for the AI chatbot endpoint.
 `CORS_ORIGIN` sets the `Access-Control-Allow-Origin` header (defaults to `http://localhost:5173`).
 `ENABLE_SWAGGER=false` turns off the Swagger UI at `/swagger` (on by default; turn it off in production).
+`TRUSTED_PROXIES` (comma-separated IPs/CIDRs) lists reverse proxies whose `X-Forwarded-For` is believed. Unset means none: the TCP peer is the client IP, which the login rate limit keys on. Set it when running behind a proxy, or every client shares the proxy's IP.
 
 Database migrations in `db/migrations/` use golang-migrate format (`NNNNN_desc.up.sql` / `.down.sql`). Run them manually or wire up the migrate CLI.
 
@@ -68,6 +69,8 @@ HTTP Request
   → internal/repository/postgres/ (raw SQL — no business logic)
   → internal/domain/           (entities, DTOs, repository interfaces, sentinel errors)
 ```
+
+`internal/ratelimit/` is a dependency-free helper (per-key fixed windows, in memory) used by both the middleware and the user use case.
 
 **Dependency rule:**
 ```
@@ -101,7 +104,6 @@ chatUC      := usecase.NewChatUseCase(txRepo, budgetRepo, goalRepo)
 |--------|------|------|-------------|
 | POST | `/api/v1/register` | No | Register user |
 | POST | `/api/v1/login` | No | Login, returns JWT |
-| GET | `/api/auth/v1/users` | JWT | List all users |
 | GET | `/api/auth/v1/transactions` | JWT | List transactions (paginated, filterable) |
 | POST | `/api/auth/v1/transactions` | JWT | Create transaction |
 | PUT | `/api/auth/v1/transactions/:id` | JWT | Update transaction |
@@ -139,6 +141,7 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 - Middleware reads only the `Authorization: Bearer <token>` header (cookie auth was removed in `9129062`), parses the token and stores claims in Gin context.
 - Use `utils.ClaimId(c)` inside any protected handler to get the authenticated user's ID.
 - The JWT carries a 1-hour `exp` claim (`utils/jwt.go`); an expired token is a 401.
+- Login and register share a per-IP limit of 10 requests a minute (`middleware.RateLimit`). Login also refuses an email after 5 failed attempts in 15 minutes (`UserUseCase`), until the window ends or a login succeeds. Both answer 429 with `reason: rate_limited`. Wrong credentials are 401.
 - Forecast jobs (`/ml/forecast/start`, `/ml/forecast/status/:job_id`) are pollable only by the user who started them; `MLUseCase` keeps job owners in memory for an hour.
 
 ## Database Access

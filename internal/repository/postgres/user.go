@@ -16,24 +16,6 @@ func NewUserRepository(db *sql.DB) domain.UserRepository {
 	return &userRepository{db: db}
 }
 
-func (r *userRepository) GetAll() ([]domain.UserResponse, error) {
-	rows, err := r.db.Query("SELECT id,email,name,created_at,deleted_at from users WHERE deleted_at IS NULL")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	users := []domain.UserResponse{}
-	for rows.Next() {
-		var u domain.UserResponse
-		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.DeletedAt); err != nil {
-			return nil, err
-		}
-		users = append(users, u)
-	}
-	return users, rows.Err()
-}
-
 func (r *userRepository) FindByEmail(email string) (*domain.User, error) {
 	var u domain.User
 	err := r.db.QueryRow(
@@ -53,6 +35,9 @@ func (r *userRepository) GetByID(id int) (*domain.UserResponse, error) {
 		FROM users WHERE id = $1 AND deleted_at IS NULL`, id,
 	).Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.DeletedAt,
 		&u.FirstName, &u.LastName, &u.Phone)
+	if err == sql.ErrNoRows {
+		return nil, domain.ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}

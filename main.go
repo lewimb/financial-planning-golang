@@ -49,6 +49,16 @@ func skipOptionsLogger() gin.HandlerFunc {
 	}
 }
 
+func trustedProxies() []string {
+	var proxies []string
+	for _, p := range strings.Split(os.Getenv("TRUSTED_PROXIES"), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			proxies = append(proxies, p)
+		}
+	}
+	return proxies
+}
+
 func corsMiddleware() gin.HandlerFunc {
 	// Support both CORS_ORIGINS (comma-separated) and legacy CORS_ORIGIN.
 	raw := os.Getenv("CORS_ORIGINS")
@@ -134,6 +144,13 @@ func main() {
 
 	// delivery
 	r := gin.New()
+	// The login rate limit keys on c.ClientIP(). gin's default trusts
+	// X-Forwarded-For from anyone, which would let a client pick a fresh IP
+	// per request. Trust it only from the proxies named in TRUSTED_PROXIES
+	// (comma-separated IPs/CIDRs); with none set, the TCP peer is the client.
+	if err := r.SetTrustedProxies(trustedProxies()); err != nil {
+		log.Fatalf("TRUSTED_PROXIES: %v", err)
+	}
 	r.Use(gin.CustomRecovery(handler.RecoverPanic))
 	r.Use(corsMiddleware())
 	r.Use(skipOptionsLogger())

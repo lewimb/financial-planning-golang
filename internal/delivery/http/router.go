@@ -1,6 +1,8 @@
 package delivery
 
 import (
+	"time"
+
 	"github.com/financial-planning/internal/delivery/http/handler"
 	"github.com/financial-planning/internal/delivery/http/middleware"
 	"github.com/financial-planning/internal/usecase"
@@ -36,12 +38,14 @@ func Setup(r *gin.Engine, deps Deps) {
 	}
 
 	userH := handler.NewUserHandler(deps.UserUC)
-	r.POST("/api/v1/register", userH.Register)
-	r.POST("/api/v1/login", userH.Login)
+	// One shared budget per client IP across both routes: 10 requests a
+	// minute is plenty for a person and slows password guessing.
+	authLimit := middleware.RateLimit(10, time.Minute)
+	r.POST("/api/v1/register", authLimit, userH.Register)
+	r.POST("/api/v1/login", authLimit, userH.Login)
 
 	api := r.Group("/api/auth/v1", middleware.AuthRequired())
 
-	api.GET("/users", userH.GetAll)
 	api.GET("/users/me", userH.GetMe)
 	api.PATCH("/users/profile", userH.UpdateProfile)
 

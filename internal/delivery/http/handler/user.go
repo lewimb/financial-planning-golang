@@ -51,11 +51,14 @@ func (h *UserHandler) Login(c *gin.Context) {
 
 	user, token, err := h.uc.Login(req.Email, req.Password)
 	if err != nil {
-		if errors.Is(err, usecase.ErrInvalidCredentials) {
-			fail(c, 400, err.Error())
-			return
+		switch {
+		case errors.Is(err, usecase.ErrInvalidCredentials):
+			fail(c, 401, err.Error())
+		case errors.Is(err, usecase.ErrTooManyAttempts):
+			failWithReason(c, 429, err.Error(), "rate_limited")
+		default:
+			internalError(c, err)
 		}
-		internalError(c, err)
 		return
 	}
 	ok(c, gin.H{
@@ -68,20 +71,15 @@ func (h *UserHandler) Login(c *gin.Context) {
 	})
 }
 
-func (h *UserHandler) GetAll(c *gin.Context) {
-	users, err := h.uc.GetAll()
-	if err != nil {
-		internalError(c, err)
-		return
-	}
-	ok(c, users)
-}
-
 func (h *UserHandler) GetMe(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	user, err := h.uc.GetMe(userID)
 	if err != nil {
-		fail(c, 404, "user not found")
+		if errors.Is(err, domain.ErrNotFound) {
+			fail(c, 404, "user not found")
+			return
+		}
+		internalError(c, err)
 		return
 	}
 	ok(c, gin.H{

@@ -39,8 +39,8 @@ type UpdateProfileRequest struct {
 }
 
 type UserRepository interface {
-	GetAll() ([]UserResponse, error)
 	FindByEmail(email string) (*User, error)
+	// GetByID returns ErrNotFound for a missing or deleted user.
 	GetByID(id int) (*UserResponse, error)
 	// Create returns the new user id, or ErrConflict for a taken email.
 	Create(email, hashedPassword, name string) (int, error)

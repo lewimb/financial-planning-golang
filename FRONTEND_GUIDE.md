@@ -59,7 +59,8 @@ async function api<T>(res: Response): Promise<{ data: T; message?: string; meta?
 | `GET /notifications` | `{ data, unread_count }` | `{ data, meta: { unread_count } }` |
 | `PUT /notifications/preferences`, `POST /notification-settings` | `{ message }` | `{ data: preferences, message }` |
 | `GET /activity` | `{ data, total }` | `{ data, meta: { total, limit, offset } }` |
-| `GET /users` | `{ data, status, message }` | `{ data }` |
+| `GET /users` | `{ data, status, message }` | removed (it exposed every user) |
+| `POST /login`, wrong password | 400 | 401 |
 | `PATCH /users/profile` | `{ user }` | `{ data, message }` |
 | `POST /chat` | `{ reply }` | `{ data: { reply } }` |
 | `GET /ml/*`, `POST /ml/forecast/start` | bare object | `{ data: ... }` |
@@ -128,8 +129,11 @@ POST /api/v1/login
   }
 }
 
-// Error 400 — wrong email or password
+// Error 401 — wrong email or password
 { "error": "invalid email or password" }
+
+// Error 429 — rate limited (see Retry-After header, in seconds)
+{ "error": "too many failed login attempts, try again later", "reason": "rate_limited" }
 ```
 
 Send `data.access_token` as `Authorization: Bearer <token>` on every protected request. The server sets no cookie.
@@ -785,6 +789,7 @@ Frontend receives structured JSON
 | `401` | Not authenticated — redirect to login |
 | `404` | Resource not found (or profile not set up) |
 | `409` | Conflict — duplicate resource |
+| `429` | Rate limited (`reason: rate_limited`) — wait the `Retry-After` seconds. Login and register allow 10 requests a minute per IP; login locks an email for 15 minutes after 5 failed attempts |
 | `500` | Server error — body is always `{ "error": "internal server error" }` |
 | `503` | External service (Gemini / ML) unavailable — show feature-specific fallback; `reason` says why |
 
@@ -800,6 +805,5 @@ All errors return `{ "error": "description" }`, plus `reason` on 503s. This incl
 - **ML timeouts:** forecast up to 60 s (show persistent skeleton); analysis, anomaly, insights up to 10 s (standard loading state). Never auto-retry ML endpoints.
 - **ML anomaly `summary` removed:** response no longer includes a `summary` string — derive display text from `anomalies.length` client-side.
 - **Profile goals vs savings goals:** `financial_goals` in the profile (strings like `"house"`) are different from Goals (savings targets with amounts and deadlines).
-- **`GET /api/auth/v1/users`** lists every user to any logged-in user. Internal debug use only; do not expose in production UI.
 - **Forecast jobs** belong to the user who started them: polling someone else's `job_id`, an unknown one, or one older than an hour is a 404.
 - **`GET /reports/category-breakdown`** returns `data` as an object keyed by category name (`{ "Makanan": 50000 }`), not an array.
