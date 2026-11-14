@@ -4,14 +4,17 @@ import "time"
 
 // BudgetPlan is one month's zero-based allocation plan for one user.
 type BudgetPlan struct {
-	ID         int       `json:"id"`
-	UserID     int       `json:"user_id"`
-	Month      int       `json:"month"`
-	Year       int       `json:"year"`
-	BaseIncome int64     `json:"base_income"`
-	Status     string    `json:"status"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID         int    `json:"id"`
+	UserID     int    `json:"user_id"`
+	Month      int    `json:"month"`
+	Year       int    `json:"year"`
+	BaseIncome int64  `json:"base_income"`
+	Status     string `json:"status"`
+	// AppliedAt is when this plan's items were last written to the budgets
+	// table. An ACTIVE plan with a nil AppliedAt is waiting for its month.
+	AppliedAt *time.Time `json:"applied_at"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 // BudgetPlanItem is one allocation bucket inside a plan.
@@ -42,6 +45,7 @@ type BudgetPlanResponse struct {
 	Month          int              `json:"month"`
 	Year           int              `json:"year"`
 	Status         string           `json:"status"`
+	AppliedAt      *time.Time       `json:"applied_at"`
 	BaseIncome     int64            `json:"base_income"`
 	ExtraIncome    int64            `json:"extra_income"`
 	TotalAvailable int64            `json:"total_available"`
@@ -73,14 +77,24 @@ type SuggestResponse struct {
 type BudgetPlanRepository interface {
 	GetByPeriod(userID, year, month int) (*BudgetPlan, error)
 	GetByID(userID, id int) (*BudgetPlan, error)
+	// Create returns ErrConflict when the user already has a plan for that
+	// month, including when a concurrent request created it first.
 	Create(userID, year, month int, baseIncome int64) (*BudgetPlan, error)
 	GetItems(planID int) ([]BudgetPlanItem, error)
+	// ReplaceItems swaps the whole item set and returns the plan to DRAFT.
+	// The budgets table keeps the last activated allocation until the plan
+	// is activated again.
 	ReplaceItems(planID int, items []BudgetPlanItemInput) error
-	Activate(planID int) error
-	// SyncToBudgets upserts one row into the legacy budgets table per plan
-	// item, and soft-deletes rows this same plan created for posts that have
-	// since been removed. It lives here rather than on BudgetRepository
-	// because that interface has no upsert and widening it would ripple
-	// through the existing budget handlers.
-	SyncToBudgets(userID, planID int, items []BudgetPlanItem) error
+	// Activate marks the plan ACTIVE and, when apply is true, writes its
+	// items to the budgets table in the same transaction. It returns
+	// ErrConflict if the plan was modified after expectedUpdatedAt, so the
+	// item set written is always the one the caller validated.
+	Activate(planID int, expectedUpdatedAt time.Time, apply bool) error
+	// ListDue returns the ids of ACTIVE plans for year/month that have not
+	// been written to the budgets table yet.
+	ListDue(year, month int) ([]int, error)
+	// Apply writes an ACTIVE, not-yet-applied plan to the budgets table.
+	// It is a no-op when the plan is no longer ACTIVE or was already applied,
+	// so concurrent callers cannot apply twice.
+	Apply(planID int) error
 }

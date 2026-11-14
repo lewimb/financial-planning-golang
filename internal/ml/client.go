@@ -113,9 +113,10 @@ func (c *Client) Insights(transactions []Transaction) (*InsightsResponse, error)
 
 // ZBBSuggest calls POST /zbb/suggest with a 15 s timeout. The endpoint runs
 // Prophet, so it needs more headroom than /analysis but far less than the
-// 60 s full forecast.
-func (c *Client) ZBBSuggest(req ZBBSuggestRequest) (*ZBBSuggestResponse, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), zbbSuggestTimeout)
+// 60 s full forecast. It derives from the caller's ctx so a client that
+// disconnects cancels the Prophet call instead of leaving it running.
+func (c *Client) ZBBSuggest(ctx context.Context, req ZBBSuggestRequest) (*ZBBSuggestResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, zbbSuggestTimeout)
 	defer cancel()
 
 	var result ZBBSuggestResponse

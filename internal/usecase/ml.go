@@ -26,7 +26,13 @@ func NewMLUseCase(txRepo domain.TransactionRepository, client *ml.Client) *MLUse
 // the supplied year/month if provided) and converts them to the ML service format.
 // limit=0 means no LIMIT clause — all matching rows are returned.
 func (uc *MLUseCase) fetchMLTransactions(userID int, year, month string) ([]ml.Transaction, error) {
-	txs, _, err := uc.txRepo.GetByUserID(userID, 0, 0, year, month)
+	return loadMLTransactions(uc.txRepo, userID, year, month)
+}
+
+// loadMLTransactions is shared by every use case that sends transaction
+// history to the ML service, so the wire format is defined in one place.
+func loadMLTransactions(txRepo domain.TransactionRepository, userID int, year, month string) ([]ml.Transaction, error) {
+	txs, _, err := txRepo.GetByUserID(userID, 0, 0, year, month)
 	if err != nil {
 		log.Printf("ml: fetchMLTransactions userID=%d: %v", userID, err)
 		return nil, fmt.Errorf("ml usecase: fetch transactions: %w", err)

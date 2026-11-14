@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"time"
 
 	delivery "github.com/financial-planning/internal/delivery/http"
 	"github.com/financial-planning/internal/ml"
@@ -144,6 +145,10 @@ func main() {
 		InsightsUC:         insightsUC,
 		BudgetPlanUC:       budgetPlanUC,
 	})
+
+	// Plans activated ahead of time reach the budgets table when their month
+	// starts. Hourly is plenty: the only lag is the first hour of a month.
+	go budgetPlanUC.RunApplyLoop(ctx, time.Hour)
 
 	fmt.Println("Server is running on port 8080")
 	r.Run()

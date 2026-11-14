@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,12 +12,22 @@ import (
 // --- fakes ---
 
 type fakePlanRepo struct {
-	plan         *domain.BudgetPlan
-	items        []domain.BudgetPlanItem
-	activated    bool
-	syncedItems  []domain.BudgetPlanItem
-	syncedPlanID int
-	getByIDErr   error
+	plan       *domain.BudgetPlan
+	items      []domain.BudgetPlanItem
+	getByIDErr error
+
+	activated         bool
+	activatedPlanID   int
+	activateApply     bool
+	activateExpected  time.Time
+	activateErr       error
+	replaceItemsCalls int
+
+	dueIDs     []int
+	dueYear    int
+	dueMonth   int
+	applyErrs  map[int]error
+	appliedIDs []int
 }
 
 func (f *fakePlanRepo) GetByPeriod(userID, year, month int) (*domain.BudgetPlan, error) {
@@ -33,7 +44,8 @@ func (f *fakePlanRepo) GetByID(userID, id int) (*domain.BudgetPlan, error) {
 	if f.plan == nil {
 		return nil, domain.ErrNotFound
 	}
-	return f.plan, nil
+	cp := *f.plan
+	return &cp, nil
 }
 
 func (f *fakePlanRepo) Create(userID, year, month int, baseIncome int64) (*domain.BudgetPlan, error) {
@@ -49,7 +61,9 @@ func (f *fakePlanRepo) GetItems(planID int) ([]domain.BudgetPlanItem, error) {
 	return f.items, nil
 }
 
+// ReplaceItems mirrors the real repository: new items, back to DRAFT.
 func (f *fakePlanRepo) ReplaceItems(planID int, items []domain.BudgetPlanItemInput) error {
+	f.replaceItemsCalls++
 	f.items = nil
 	for i, it := range items {
 		f.items = append(f.items, domain.BudgetPlanItem{
@@ -57,31 +71,49 @@ func (f *fakePlanRepo) ReplaceItems(planID int, items []domain.BudgetPlanItemInp
 			Kind: it.Kind, Amount: it.Amount, Note: it.Note, Source: it.Source,
 		})
 	}
+	f.plan.Status = "DRAFT"
+	f.plan.AppliedAt = nil
+	f.plan.UpdatedAt = f.plan.UpdatedAt.Add(time.Second)
 	return nil
 }
 
-func (f *fakePlanRepo) Activate(planID int) error {
+func (f *fakePlanRepo) Activate(planID int, expectedUpdatedAt time.Time, apply bool) error {
+	if f.activateErr != nil {
+		return f.activateErr
+	}
 	f.activated = true
+	f.activatedPlanID = planID
+	f.activateApply = apply
+	f.activateExpected = expectedUpdatedAt
 	return nil
 }
 
-func (f *fakePlanRepo) SyncToBudgets(userID, planID int, items []domain.BudgetPlanItem) error {
-	f.syncedPlanID = planID
-	f.syncedItems = items
+func (f *fakePlanRepo) ListDue(year, month int) ([]int, error) {
+	f.dueYear, f.dueMonth = year, month
+	return f.dueIDs, nil
+}
+
+func (f *fakePlanRepo) Apply(planID int) error {
+	if err := f.applyErrs[planID]; err != nil {
+		return err
+	}
+	f.appliedIDs = append(f.appliedIDs, planID)
 	return nil
 }
 
 type fakeTxRepo struct {
 	domain.TransactionRepository // embedded: only GetIncomeByPeriod is exercised
 	income                       float64
+	incomeErr                    error
 }
 
 func (f *fakeTxRepo) GetIncomeByPeriod(userID, year, month int) (float64, error) {
-	return f.income, nil
+	return f.income, f.incomeErr
 }
 
 type fakeProfileRepo struct {
 	profile *domain.FinancialProfileResponse
+	err     error
 }
 
 func (f *fakeProfileRepo) Upsert(userID int, req domain.UpsertFinancialProfileRequest) error {
@@ -89,20 +121,36 @@ func (f *fakeProfileRepo) Upsert(userID int, req domain.UpsertFinancialProfileRe
 }
 
 func (f *fakeProfileRepo) GetByUserID(userID int) (*domain.FinancialProfileResponse, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	if f.profile == nil {
 		return nil, domain.ErrNotFound
 	}
 	return f.profile, nil
 }
 
+// testNow is mid-August 2026: activePlan's month is the current month.
+var testNow = time.Date(2026, time.August, 14, 10, 0, 0, 0, time.UTC)
+
 func newUC(planRepo *fakePlanRepo, txRepo *fakeTxRepo, profileRepo *fakeProfileRepo) *BudgetPlanUseCase {
-	return NewBudgetPlanUseCase(planRepo, txRepo, profileRepo, nil, nil)
+	uc := NewBudgetPlanUseCase(planRepo, txRepo, profileRepo, nil, nil)
+	uc.now = func() time.Time { return testNow }
+	return uc
 }
 
 func activePlan(baseIncome int64) *domain.BudgetPlan {
 	return &domain.BudgetPlan{
 		ID: 1, UserID: 7, Year: 2026, Month: 8,
 		BaseIncome: baseIncome, Status: "DRAFT",
+		UpdatedAt: time.Date(2026, time.August, 1, 9, 0, 0, 0, time.UTC),
+	}
+}
+
+func balancedItems() []domain.BudgetPlanItem {
+	return []domain.BudgetPlanItem{
+		{Category: "Makanan", Kind: "NEEDS", Amount: 5_000_000},
+		{Category: "Tabungan", Kind: "SAVINGS", Amount: 3_000_000},
 	}
 }
 
@@ -147,13 +195,7 @@ func TestActivateRejectsOverAllocation(t *testing.T) {
 }
 
 func TestActivateSucceedsWhenBalancedAndSyncsBudgets(t *testing.T) {
-	planRepo := &fakePlanRepo{
-		plan: activePlan(8_000_000),
-		items: []domain.BudgetPlanItem{
-			{Category: "Makanan", Kind: "NEEDS", Amount: 5_000_000},
-			{Category: "Tabungan", Kind: "SAVINGS", Amount: 3_000_000},
-		},
-	}
+	planRepo := &fakePlanRepo{plan: activePlan(8_000_000), items: balancedItems()}
 	uc := newUC(planRepo, &fakeTxRepo{income: 0}, &fakeProfileRepo{})
 
 	if err := uc.Activate(7, 1); err != nil {
@@ -162,13 +204,204 @@ func TestActivateSucceedsWhenBalancedAndSyncsBudgets(t *testing.T) {
 	if !planRepo.activated {
 		t.Fatal("plan should be activated")
 	}
-	if len(planRepo.syncedItems) != 2 {
-		t.Fatalf("want 2 synced budgets, got %d", len(planRepo.syncedItems))
-	}
 	// The plan id has to reach the repository, or the sync cannot tell which
 	// budget rows it owns and stale ones are never cleaned up.
-	if planRepo.syncedPlanID != 1 {
-		t.Errorf("syncedPlanID = %d, want 1", planRepo.syncedPlanID)
+	if planRepo.activatedPlanID != 1 {
+		t.Errorf("activatedPlanID = %d, want 1", planRepo.activatedPlanID)
+	}
+	if !planRepo.activateApply {
+		t.Error("current month's plan must be written to budgets on activation")
+	}
+	// The version validated above is what the repository must check under
+	// its row lock.
+	if !planRepo.activateExpected.Equal(activePlan(0).UpdatedAt) {
+		t.Errorf("expectedUpdatedAt = %v, want %v", planRepo.activateExpected, activePlan(0).UpdatedAt)
+	}
+}
+
+// MONTHLY budgets recur with no month of their own, so a plan for any other
+// month writing to them would overwrite the limits of the month in progress.
+func TestActivateWritesBudgetsOnlyForCurrentMonth(t *testing.T) {
+	tests := []struct {
+		name      string
+		year      int
+		month     int
+		wantApply bool
+	}{
+		{"current month", 2026, 8, true},
+		{"next month", 2026, 9, false},
+		{"last month", 2026, 7, false},
+		{"same month last year", 2025, 8, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := activePlan(8_000_000)
+			plan.Year, plan.Month = tt.year, tt.month
+			planRepo := &fakePlanRepo{plan: plan, items: balancedItems()}
+			uc := newUC(planRepo, &fakeTxRepo{}, &fakeProfileRepo{})
+
+			if err := uc.Activate(7, 1); err != nil {
+				t.Fatalf("Activate: %v", err)
+			}
+			if !planRepo.activated {
+				t.Fatal("balanced plan should be ACTIVE regardless of month")
+			}
+			if planRepo.activateApply != tt.wantApply {
+				t.Errorf("apply = %v, want %v", planRepo.activateApply, tt.wantApply)
+			}
+		})
+	}
+}
+
+func TestActivatePassesConflictThrough(t *testing.T) {
+	planRepo := &fakePlanRepo{
+		plan:        activePlan(8_000_000),
+		items:       balancedItems(),
+		activateErr: domain.ErrConflict,
+	}
+	uc := newUC(planRepo, &fakeTxRepo{}, &fakeProfileRepo{})
+
+	if err := uc.Activate(7, 1); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("want ErrConflict, got %v", err)
+	}
+}
+
+func TestActivateRejectsAmountAboveBudgetLimit(t *testing.T) {
+	// Saved before the cap existed; budgets.limit_amount is INTEGER.
+	planRepo := &fakePlanRepo{
+		plan:  activePlan(3_000_000_000),
+		items: []domain.BudgetPlanItem{{Category: "Rumah", Kind: "NEEDS", Amount: 3_000_000_000}},
+	}
+	uc := newUC(planRepo, &fakeTxRepo{}, &fakeProfileRepo{})
+
+	if err := uc.Activate(7, 1); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("want ErrInvalidInput, got %v", err)
+	}
+	if planRepo.activated {
+		t.Fatal("plan must not be activated")
+	}
+}
+
+func TestIncomeLookupFailureIsAnError(t *testing.T) {
+	dbDown := errors.New("connection refused")
+	planRepo := &fakePlanRepo{
+		plan:  activePlan(8_000_000),
+		items: []domain.BudgetPlanItem{{Category: "Makanan", Kind: "NEEDS", Amount: 8_000_000}},
+	}
+	uc := newUC(planRepo, &fakeTxRepo{incomeErr: dbDown}, &fakeProfileRepo{})
+
+	// Treating the failure as zero extra income would make this look balanced.
+	if err := uc.Activate(7, 1); !errors.Is(err, dbDown) {
+		t.Fatalf("Activate: want income error, got %v", err)
+	}
+	if planRepo.activated {
+		t.Fatal("plan must not be activated when income is unknown")
+	}
+	if _, err := uc.Get(7, 2026, 8); !errors.Is(err, dbDown) {
+		t.Fatalf("Get: want income error, got %v", err)
+	}
+}
+
+func TestReplaceItemsReturnsActivePlanToDraft(t *testing.T) {
+	plan := activePlan(8_000_000)
+	plan.Status = "ACTIVE"
+	planRepo := &fakePlanRepo{plan: plan, items: balancedItems()}
+	uc := newUC(planRepo, &fakeTxRepo{}, &fakeProfileRepo{})
+
+	got, err := uc.ReplaceItems(7, 1, []domain.BudgetPlanItemInput{
+		{Category: "Makanan", Kind: "NEEDS", Amount: 5_000_000},
+	})
+	if err != nil {
+		t.Fatalf("ReplaceItems: %v", err)
+	}
+	if got.Status != "DRAFT" {
+		t.Errorf("Status = %q, want DRAFT (an unvalidated set must not stay ACTIVE)", got.Status)
+	}
+	if got.IsBalanced {
+		t.Error("IsBalanced should be false after removing a post")
+	}
+}
+
+func TestReplaceItemsNormalisesInput(t *testing.T) {
+	planRepo := &fakePlanRepo{plan: activePlan(8_000_000)}
+	uc := newUC(planRepo, &fakeTxRepo{}, &fakeProfileRepo{})
+
+	got, err := uc.ReplaceItems(7, 1, []domain.BudgetPlanItemInput{
+		{Category: "  Makanan ", Kind: "NEEDS", Amount: 1, Source: "ROBOT"},
+	})
+	if err != nil {
+		t.Fatalf("ReplaceItems: %v", err)
+	}
+	if got.Items[0].Category != "Makanan" {
+		t.Errorf("Category = %q, want trimmed", got.Items[0].Category)
+	}
+	if got.Items[0].Source != "MANUAL" {
+		t.Errorf("Source = %q, want MANUAL", got.Items[0].Source)
+	}
+}
+
+func TestReplaceItemsRejectsInvalidSets(t *testing.T) {
+	tests := []struct {
+		name  string
+		items []domain.BudgetPlanItemInput
+	}{
+		{"empty category", []domain.BudgetPlanItemInput{{Category: "  ", Kind: "NEEDS"}}},
+		{"duplicate differing only in case", []domain.BudgetPlanItemInput{
+			{Category: "Makanan", Kind: "NEEDS", Amount: 1},
+			{Category: "makanan", Kind: "WANTS", Amount: 1},
+		}},
+		{"category longer than column", []domain.BudgetPlanItemInput{
+			{Category: strings.Repeat("é", maxCategoryLen+1), Kind: "NEEDS", Amount: 1},
+		}},
+		{"negative amount", []domain.BudgetPlanItemInput{{Category: "A", Kind: "NEEDS", Amount: -1}}},
+		{"amount above budgets INTEGER", []domain.BudgetPlanItemInput{
+			{Category: "A", Kind: "NEEDS", Amount: maxPlanItemAmount + 1},
+		}},
+		{"unknown kind", []domain.BudgetPlanItemInput{{Category: "A", Kind: "LUXURY", Amount: 1}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			planRepo := &fakePlanRepo{plan: activePlan(8_000_000)}
+			uc := newUC(planRepo, &fakeTxRepo{}, &fakeProfileRepo{})
+
+			_, err := uc.ReplaceItems(7, 1, tt.items)
+			if !errors.Is(err, domain.ErrInvalidInput) {
+				t.Fatalf("want ErrInvalidInput, got %v", err)
+			}
+			if planRepo.replaceItemsCalls != 0 {
+				t.Fatal("invalid set must not reach the repository")
+			}
+		})
+	}
+}
+
+func TestReplaceItemsAcceptsCategoryAtColumnLimit(t *testing.T) {
+	planRepo := &fakePlanRepo{plan: activePlan(8_000_000)}
+	uc := newUC(planRepo, &fakeTxRepo{}, &fakeProfileRepo{})
+
+	// 50 two-byte runes: 100 bytes, but VARCHAR(50) counts characters.
+	cat := strings.Repeat("é", maxCategoryLen)
+	if _, err := uc.ReplaceItems(7, 1, []domain.BudgetPlanItemInput{
+		{Category: cat, Kind: "NEEDS", Amount: maxPlanItemAmount},
+	}); err != nil {
+		t.Fatalf("want nil, got %v", err)
+	}
+}
+
+func TestApplyDuePlansUsesCurrentMonthAndContinuesPastFailures(t *testing.T) {
+	planRepo := &fakePlanRepo{
+		dueIDs:    []int{3, 4, 5},
+		applyErrs: map[int]error{4: errors.New("boom")},
+	}
+	uc := newUC(planRepo, &fakeTxRepo{}, &fakeProfileRepo{})
+
+	uc.ApplyDuePlans()
+
+	if planRepo.dueYear != 2026 || planRepo.dueMonth != 8 {
+		t.Errorf("ListDue(%d, %d), want (2026, 8)", planRepo.dueYear, planRepo.dueMonth)
+	}
+	if len(planRepo.appliedIDs) != 2 || planRepo.appliedIDs[0] != 3 || planRepo.appliedIDs[1] != 5 {
+		t.Errorf("applied %v, want [3 5]", planRepo.appliedIDs)
 	}
 }
 
@@ -232,6 +465,21 @@ func TestCreateRejectsMissingProfile(t *testing.T) {
 
 	if _, err := uc.Create(7, 2026, 8); !errors.Is(err, ErrProfileIncomplete) {
 		t.Fatalf("want ErrProfileIncomplete, got %v", err)
+	}
+}
+
+// A database failure is not a missing profile; telling the user to fill in
+// a profile they already completed would send them the wrong way.
+func TestCreateSurfacesProfileLookupFailure(t *testing.T) {
+	dbDown := errors.New("connection refused")
+	uc := newUC(&fakePlanRepo{}, &fakeTxRepo{}, &fakeProfileRepo{err: dbDown})
+
+	_, err := uc.Create(7, 2026, 8)
+	if errors.Is(err, ErrProfileIncomplete) {
+		t.Fatal("DB failure must not be reported as an incomplete profile")
+	}
+	if !errors.Is(err, dbDown) {
+		t.Fatalf("want the lookup error, got %v", err)
 	}
 }
 
