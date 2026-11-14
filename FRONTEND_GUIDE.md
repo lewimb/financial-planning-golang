@@ -281,6 +281,8 @@ POST /api/auth/v1/transactions
 
 `type` must be `"INCOME"` or `"EXPENSE"` (case-insensitive, normalized server-side).
 
+**Recurring:** send `"is_recurring": true, "recurrence_interval": "MONTHLY"` (or `DAILY`, `WEEKLY`, `YEARLY`). The server then books each later occurrence as its own transaction on its due date; those carry `recurring_parent_id` pointing at the original. `next_occurrence` on the original says when the next one is booked. Nothing is booked retroactively: a recurring transaction dated in the past starts from the next date after today. Monthly schedules on the 29th–31st land on the month's last day when the month is shorter.
+
 ---
 
 ### Update

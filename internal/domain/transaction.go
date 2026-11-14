@@ -10,6 +10,9 @@ type TransactionRequest struct {
 	Description        string    `json:"description"`
 	IsRecurring        bool      `json:"is_recurring"`
 	RecurrenceInterval string    `json:"recurrence_interval"`
+	// NextOccurrence is set by the use case for a recurring transaction,
+	// never by the client.
+	NextOccurrence *time.Time `json:"-"`
 }
 
 // UpdateTransactionRequest is the PUT body. The recurrence fields are
@@ -34,6 +37,34 @@ type TransactionResponse struct {
 	Description        string    `json:"description"`
 	IsRecurring        bool      `json:"is_recurring"`
 	RecurrenceInterval string    `json:"recurrence_interval,omitempty"`
+	// NextOccurrence is when a recurring transaction is next booked; null
+	// when it does not recur.
+	NextOccurrence *time.Time `json:"next_occurrence"`
+	// RecurringParentID is set on an occurrence booked from a recurring
+	// transaction: the id of that template.
+	RecurringParentID *int `json:"recurring_parent_id"`
+}
+
+// NextOccurrenceChange tells Update what to do with next_occurrence. The
+// zero value keeps the stored date, so an edit that does not touch the
+// schedule cannot overwrite a date the booking job just advanced.
+type NextOccurrenceChange struct {
+	Set bool
+	At  *time.Time // nil with Set clears it
+}
+
+// RecurringTemplate is a recurring transaction whose next occurrence is
+// due, as the booking job sees it.
+type RecurringTemplate struct {
+	ID          int
+	UserID      int
+	Amount      int64
+	Category    string
+	Type        string
+	Description string
+	Anchor      time.Time // the template's own date; occurrences count from it
+	Interval    string
+	Next        time.Time
 }
 
 type MonthlySummaryItem struct {
@@ -70,7 +101,17 @@ type TransactionRepository interface {
 	// Create and Update return the row as stored, so callers can hand the
 	// client exactly what a later GET would show.
 	Create(userID int, req TransactionRequest) (*TransactionResponse, error)
-	Update(userID, id int, req UpdateTransactionRequest) (*TransactionResponse, error)
+	Update(userID, id int, req UpdateTransactionRequest, next NextOccurrenceChange) (*TransactionResponse, error)
+	GetByID(userID, id int) (*TransactionResponse, error)
+	// ListDueRecurring returns live recurring templates with next_occurrence
+	// on or before today.
+	ListDueRecurring(today time.Time) ([]RecurringTemplate, error)
+	// BookOccurrences inserts one occurrence per date and moves the
+	// template's next_occurrence to next, in one transaction, provided the
+	// template is still recurring and still due at expectedNext. Otherwise
+	// (another run got there first, or the user changed the schedule) it
+	// books nothing and returns no ids.
+	BookOccurrences(templateID int, expectedNext time.Time, dates []time.Time, next time.Time) ([]int, error)
 	Delete(userID, id int) error
 	GetMonthlyExpenses(userID int) (float64, error)
 	GetMonthlyIncome(userID int) (float64, error)

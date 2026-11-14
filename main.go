@@ -202,6 +202,9 @@ func main() {
 	// Plans activated ahead of time reach the budgets table when their month
 	// starts. Hourly is plenty: the only lag is the first hour of a month.
 	go budgetPlanUC.RunApplyLoop(ctx, time.Hour)
+	// Recurring transactions book each occurrence when it falls due; the
+	// user's budget alerts then see it like any other spending.
+	go txUC.RunRecurringLoop(ctx, time.Hour, notifUC.CheckBudgetAlerts)
 
 	port := os.Getenv("PORT")
 	if port == "" {

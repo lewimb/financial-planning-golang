@@ -215,6 +215,15 @@ components:
         recurrence_interval:
           type: string
           nullable: true
+        next_occurrence:
+          type: string
+          format: date-time
+          nullable: true
+          description: When a recurring transaction is next booked; null when it does not recur.
+        recurring_parent_id:
+          type: integer
+          nullable: true
+          description: 'On an occurrence booked from a recurring transaction: the id of that transaction.'
 
     MonthlyTotalResponse:
       type: object
@@ -1555,6 +1564,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+      description: |
+        A recurring transaction (is_recurring with recurrence_interval) is a template: an hourly job books each later occurrence as an ordinary transaction on its due date, with recurring_parent_id set. The first occurrence booked is the first one after both the transaction's date and today, so a back-dated recurring transaction is not booked retroactively. Monthly and yearly schedules count from the original date and clamp to the month's last day (Jan 31, Feb 28, Mar 31). Turning recurrence off, or deleting the transaction, stops it.
 
   /api/auth/v1/transactions/monthly:
     get:

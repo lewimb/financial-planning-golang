@@ -46,7 +46,7 @@ func (r *transactionRepository) GetByUserID(userID, limit, offset int, year, mon
 	countQuery := `SELECT COUNT(*) FROM transactions` + where
 	countArgs := append([]interface{}{}, args...)
 
-	query := `SELECT id, amount, category, type, "date"::date, description, is_recurring, COALESCE(recurrence_interval, '') FROM transactions` + where + ` ORDER BY "date" DESC`
+	query := `SELECT ` + transactionColumns + ` FROM transactions` + where + ` ORDER BY "date" DESC`
 	if limit > 0 {
 		args = append(args, limit)
 		query += fmt.Sprintf(" LIMIT $%d", len(args))
@@ -70,7 +70,7 @@ func (r *transactionRepository) GetByUserID(userID, limit, offset int, year, mon
 	transactions := []domain.TransactionResponse{}
 	for rows.Next() {
 		var t domain.TransactionResponse
-		if err := rows.Scan(&t.ID, &t.Amount, &t.Category, &t.Type, &t.Date, &t.Description, &t.IsRecurring, &t.RecurrenceInterval); err != nil {
+		if err := rows.Scan(transactionFields(&t)...); err != nil {
 			return nil, 0, fmt.Errorf("scan error: %v", err)
 		}
 		transactions = append(transactions, t)
@@ -78,13 +78,19 @@ func (r *transactionRepository) GetByUserID(userID, limit, offset int, year, mon
 	return transactions, totalCount, rows.Err()
 }
 
-// transactionReturning matches the column list and casts GetByUserID reads,
-// so a created or updated row serialises identically to a listed one.
-const transactionReturning = `RETURNING id, amount, category, type, "date"::date, description, is_recurring, COALESCE(recurrence_interval, '')`
+// transactionColumns is read the same way everywhere, so a listed, created,
+// updated or fetched row serialises identically.
+const transactionColumns = `id, amount, category, type, "date"::date, description, is_recurring, COALESCE(recurrence_interval, ''), next_occurrence, recurring_parent_id`
+
+const transactionReturning = `RETURNING ` + transactionColumns
+
+func transactionFields(t *domain.TransactionResponse) []any {
+	return []any{&t.ID, &t.Amount, &t.Category, &t.Type, &t.Date, &t.Description, &t.IsRecurring, &t.RecurrenceInterval, &t.NextOccurrence, &t.RecurringParentID}
+}
 
 func scanTransaction(row *sql.Row) (*domain.TransactionResponse, error) {
 	var t domain.TransactionResponse
-	err := row.Scan(&t.ID, &t.Amount, &t.Category, &t.Type, &t.Date, &t.Description, &t.IsRecurring, &t.RecurrenceInterval)
+	err := row.Scan(transactionFields(&t)...)
 	if err == sql.ErrNoRows {
 		return nil, domain.ErrNotFound
 	}
@@ -96,17 +102,25 @@ func scanTransaction(row *sql.Row) (*domain.TransactionResponse, error) {
 
 func (r *transactionRepository) Create(userID int, req domain.TransactionRequest) (*domain.TransactionResponse, error) {
 	return scanTransaction(r.db.QueryRow(
-		`INSERT INTO transactions (amount, category, type, date, description, user_id, is_recurring, recurrence_interval)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''))
+		`INSERT INTO transactions (amount, category, type, date, description, user_id, is_recurring, recurrence_interval, next_occurrence)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9)
 		 `+transactionReturning,
 		req.Amount, req.Category, req.Type, req.Date, req.Description, userID,
-		req.IsRecurring, req.RecurrenceInterval,
+		req.IsRecurring, req.RecurrenceInterval, req.NextOccurrence,
 	))
 }
 
+func (r *transactionRepository) GetByID(userID, id int) (*domain.TransactionResponse, error) {
+	return scanTransaction(r.db.QueryRow(`
+		SELECT `+transactionColumns+` FROM transactions
+		WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+	`, id, userID))
+}
+
 // Update leaves recurrence alone when the request omits it (nil
-// IsRecurring). A transaction that ends up not recurring has no interval.
-func (r *transactionRepository) Update(userID, id int, req domain.UpdateTransactionRequest) (*domain.TransactionResponse, error) {
+// IsRecurring). A transaction that ends up not recurring has no interval
+// and no next occurrence; otherwise next_occurrence changes only when told.
+func (r *transactionRepository) Update(userID, id int, req domain.UpdateTransactionRequest, next domain.NextOccurrenceChange) (*domain.TransactionResponse, error) {
 	interval := ""
 	if req.RecurrenceInterval != nil {
 		interval = *req.RecurrenceInterval
@@ -119,12 +133,92 @@ func (r *transactionRepository) Update(userID, id int, req domain.UpdateTransact
 		        WHEN NOT COALESCE($8::boolean, is_recurring) THEN NULL
 		        ELSE COALESCE(NULLIF($9::text, ''), recurrence_interval)
 		    END,
+		    next_occurrence = CASE
+		        WHEN NOT COALESCE($8::boolean, is_recurring) THEN NULL
+		        WHEN $10::boolean THEN $11::date
+		        ELSE next_occurrence
+		    END,
 		    updated_at = NOW()
 		WHERE id = $6 AND user_id = $7 AND deleted_at IS NULL
 		`+transactionReturning,
 		req.Amount, req.Category, req.Type, req.Date, req.Description, id, userID,
-		req.IsRecurring, interval,
+		req.IsRecurring, interval, next.Set, next.At,
 	))
+}
+
+func (r *transactionRepository) ListDueRecurring(today time.Time) ([]domain.RecurringTemplate, error) {
+	rows, err := r.db.Query(`
+		SELECT id, user_id, amount, category, type, COALESCE(description, ''), date, recurrence_interval, next_occurrence
+		FROM transactions
+		WHERE is_recurring AND deleted_at IS NULL
+		  AND next_occurrence IS NOT NULL AND next_occurrence <= $1::date
+		ORDER BY next_occurrence, id
+	`, today)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.RecurringTemplate{}
+	for rows.Next() {
+		var t domain.RecurringTemplate
+		if err := rows.Scan(&t.ID, &t.UserID, &t.Amount, &t.Category, &t.Type, &t.Description, &t.Anchor, &t.Interval, &t.Next); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// BookOccurrences locks the template and re-checks it is still recurring and
+// still due at expectedNext before writing, so two instances of the job, or
+// a user editing the schedule meanwhile, cannot cause a double booking.
+func (r *transactionRepository) BookOccurrences(templateID int, expectedNext time.Time, dates []time.Time, next time.Time) ([]int, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var t domain.RecurringTemplate
+	var stillRecurring bool
+	var current sql.NullTime
+	err = tx.QueryRow(`
+		SELECT user_id, amount, category, type, COALESCE(description, ''), is_recurring AND deleted_at IS NULL, next_occurrence
+		FROM transactions WHERE id = $1
+		FOR UPDATE
+	`, templateID).Scan(&t.UserID, &t.Amount, &t.Category, &t.Type, &t.Description, &stillRecurring, &current)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !stillRecurring || !current.Valid || !sameDate(current.Time, expectedNext) {
+		return nil, nil
+	}
+
+	ids := make([]int, 0, len(dates))
+	for _, d := range dates {
+		var id int
+		if err := tx.QueryRow(`
+			INSERT INTO transactions (amount, category, type, date, description, user_id, is_recurring, recurring_parent_id)
+			VALUES ($1, $2, $3, $4::date, $5, $6, false, $7)
+			RETURNING id
+		`, t.Amount, t.Category, t.Type, d, t.Description, t.UserID, templateID).Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if _, err := tx.Exec(`UPDATE transactions SET next_occurrence = $1::date WHERE id = $2`, next, templateID); err != nil {
+		return nil, err
+	}
+	return ids, tx.Commit()
+}
+
+func sameDate(a, b time.Time) bool {
+	ay, am, ad := a.Date()
+	by, bm, bd := b.Date()
+	return ay == by && am == bm && ad == bd
 }
 
 func (r *transactionRepository) Delete(userID, id int) error {

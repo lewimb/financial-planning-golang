@@ -78,7 +78,7 @@ func TestIntegrationTransactionUpdateKeepsRecurrenceUnlessAsked(t *testing.T) {
 		t.Helper()
 		req := base
 		req.IsRecurring, req.RecurrenceInterval = recurring, interval
-		got, err := repo.Update(user, tx.ID, req)
+		got, err := repo.Update(user, tx.ID, req, domain.NextOccurrenceChange{})
 		if err != nil {
 			t.Fatalf("update: %v", err)
 		}
