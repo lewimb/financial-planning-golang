@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync"
+	"time"
 
 	"github.com/financial-planning/internal/domain"
 	"github.com/financial-planning/internal/ml"
@@ -13,13 +15,51 @@ import (
 var ErrMLUnavailable = errors.New("ML service unavailable")
 
 // MLUseCase orchestrates: fetch transactions from DB → convert → call ML client → return result.
+// forecastJobTTL is how long a started forecast job stays pollable. A
+// forecast takes up to a minute; an hour leaves room for a slow client.
+const forecastJobTTL = time.Hour
+
+type forecastJob struct {
+	userID  int
+	started time.Time
+}
+
 type MLUseCase struct {
 	txRepo domain.TransactionRepository
 	client *ml.Client
+
+	// jobs records who started each forecast job. The ML service hands out
+	// job ids without knowing users, so without this any logged-in user
+	// could read another user's forecast by its id. In memory: after a
+	// restart, polling an older job is a 404 and the user starts it again.
+	jobsMu sync.Mutex
+	jobs   map[string]forecastJob
+	now    func() time.Time
 }
 
 func NewMLUseCase(txRepo domain.TransactionRepository, client *ml.Client) *MLUseCase {
-	return &MLUseCase{txRepo: txRepo, client: client}
+	return &MLUseCase{txRepo: txRepo, client: client, jobs: map[string]forecastJob{}, now: time.Now}
+}
+
+// rememberJob records userID as the owner of jobID and drops expired jobs.
+func (uc *MLUseCase) rememberJob(jobID string, userID int) {
+	uc.jobsMu.Lock()
+	defer uc.jobsMu.Unlock()
+	now := uc.now()
+	for id, j := range uc.jobs {
+		if now.Sub(j.started) >= forecastJobTTL {
+			delete(uc.jobs, id)
+		}
+	}
+	uc.jobs[jobID] = forecastJob{userID: userID, started: now}
+}
+
+// ownsJob reports whether userID started jobID and it has not expired.
+func (uc *MLUseCase) ownsJob(jobID string, userID int) bool {
+	uc.jobsMu.Lock()
+	defer uc.jobsMu.Unlock()
+	j, ok := uc.jobs[jobID]
+	return ok && j.userID == userID && uc.now().Sub(j.started) < forecastJobTTL
 }
 
 // fetchMLTransactions retrieves all non-deleted transactions for the user (scoped to
@@ -121,12 +161,22 @@ func (uc *MLUseCase) StartForecast(userID int, periods int, year, month string) 
 		log.Printf("ml: StartForecast userID=%d: %v", userID, err)
 		return nil, ErrMLUnavailable
 	}
+	uc.rememberJob(result.JobID, userID)
 	return result, nil
 }
 
 // GetForecastStatus polls the ML service for the status of a previously started forecast job.
-func (uc *MLUseCase) GetForecastStatus(jobID string) (*ml.ForecastStatusResponse, error) {
+// GetForecastStatus answers only for jobs userID started. Another user's job
+// and an unknown or expired one look the same: domain.ErrNotFound, so the
+// response does not reveal which job ids exist.
+func (uc *MLUseCase) GetForecastStatus(userID int, jobID string) (*ml.ForecastStatusResponse, error) {
+	if !uc.ownsJob(jobID, userID) {
+		return nil, domain.ErrNotFound
+	}
 	result, err := uc.client.ForecastStatus(jobID)
+	if errors.Is(err, ml.ErrJobNotFound) {
+		return nil, domain.ErrNotFound
+	}
 	if err != nil {
 		log.Printf("ml: GetForecastStatus jobID=%s: %v", jobID, err)
 		return nil, ErrMLUnavailable

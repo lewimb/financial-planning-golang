@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/financial-planning/internal/domain"
 	"github.com/financial-planning/internal/usecase"
 	"github.com/financial-planning/utils"
 	"github.com/gin-gonic/gin"
@@ -21,11 +22,14 @@ func NewMLHandler(uc *usecase.MLUseCase) *MLHandler {
 // respondMLError maps an ML failure: 503 when the ML service is down, so the
 // client can show a "try later" state; anything else is a server fault.
 func respondMLError(c *gin.Context, err error) {
-	if errors.Is(err, usecase.ErrMLUnavailable) {
+	switch {
+	case errors.Is(err, usecase.ErrMLUnavailable):
 		failWithReason(c, http.StatusServiceUnavailable, "ML service unavailable", "unavailable")
-		return
+	case errors.Is(err, domain.ErrNotFound):
+		fail(c, http.StatusNotFound, "forecast job not found")
+	default:
+		internalError(c, err)
 	}
-	internalError(c, err)
 }
 
 func (h *MLHandler) GetAnalysis(c *gin.Context) {
@@ -112,9 +116,10 @@ func (h *MLHandler) StartForecast(c *gin.Context) {
 }
 
 func (h *MLHandler) GetForecastStatus(c *gin.Context) {
+	userID := utils.ClaimId(c)
 	jobID := c.Param("job_id")
 
-	result, err := h.uc.GetForecastStatus(jobID)
+	result, err := h.uc.GetForecastStatus(userID, jobID)
 	if err != nil {
 		respondMLError(c, err)
 		return

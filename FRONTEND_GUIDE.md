@@ -799,4 +799,5 @@ All errors return `{ "error": "description" }`, plus `reason` on 503s. This incl
 - **ML anomaly `summary` removed:** response no longer includes a `summary` string — derive display text from `anomalies.length` client-side.
 - **Profile goals vs savings goals:** `financial_goals` in the profile (strings like `"house"`) are different from Goals (savings targets with amounts and deadlines).
 - **`GET /api/auth/v1/users`** lists every user to any logged-in user. Internal debug use only; do not expose in production UI.
+- **Forecast jobs** belong to the user who started them: polling someone else's `job_id`, an unknown one, or one older than an hour is a 404.
 - **`GET /reports/category-breakdown`** returns `data` as an object keyed by category name (`{ "Makanan": 50000 }`), not an array.

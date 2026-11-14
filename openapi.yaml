@@ -2809,6 +2809,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '404':
+          description: No job with this id was started by you, or it expired (1 hour)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: |
+        Only the user who started the job can poll it; anyone else gets 404, the same as for an unknown id.
 
   /api/auth/v1/ml/insights:
     get:

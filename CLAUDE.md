@@ -139,6 +139,7 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 - Middleware reads only the `Authorization: Bearer <token>` header (cookie auth was removed in `9129062`), parses the token and stores claims in Gin context.
 - Use `utils.ClaimId(c)` inside any protected handler to get the authenticated user's ID.
 - The JWT carries a 1-hour `exp` claim (`utils/jwt.go`); an expired token is a 401.
+- Forecast jobs (`/ml/forecast/start`, `/ml/forecast/status/:job_id`) are pollable only by the user who started them; `MLUseCase` keeps job owners in memory for an hour.
 
 ## Database Access
 

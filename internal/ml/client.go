@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -21,6 +22,10 @@ const (
 	forecastStatusTimeout = 5 * time.Second
 	zbbSuggestTimeout     = 15 * time.Second
 )
+
+// ErrJobNotFound means the ML service has no forecast job with that id,
+// e.g. because it expired there.
+var ErrJobNotFound = errors.New("ml: forecast job not found")
 
 // Client is an HTTP client for the ML service.
 // Base URL is read from ML_SERVICE_URL env var; falls back to localhost:8000.
@@ -192,7 +197,7 @@ func (c *Client) ForecastStatus(jobID string) (*ForecastStatusResponse, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("ml: job %s not found", jobID)
+		return nil, fmt.Errorf("%w: %s", ErrJobNotFound, jobID)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("ml: unexpected status %d from /forecast/status", resp.StatusCode)
