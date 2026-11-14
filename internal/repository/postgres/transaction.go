@@ -221,6 +221,32 @@ func sameDate(a, b time.Time) bool {
 	return ay == by && am == bm && ad == bd
 }
 
+func (r *transactionRepository) GetPeriodSummary(userID int, from, to time.Time) (*domain.PeriodSummary, error) {
+	var s domain.PeriodSummary
+	if err := r.db.QueryRow(`
+		SELECT COALESCE(SUM(amount) FILTER (WHERE type = 'INCOME'), 0),
+		       COALESCE(SUM(amount) FILTER (WHERE type = 'EXPENSE'), 0),
+		       COUNT(*)
+		FROM transactions
+		WHERE user_id = $1 AND deleted_at IS NULL AND date >= $2::date AND date < $3::date
+	`, userID, from, to).Scan(&s.Income, &s.Expense, &s.Count); err != nil {
+		return nil, err
+	}
+	err := r.db.QueryRow(`
+		SELECT category, SUM(amount)
+		FROM transactions
+		WHERE user_id = $1 AND deleted_at IS NULL AND type = 'EXPENSE'
+		  AND date >= $2::date AND date < $3::date
+		GROUP BY category
+		ORDER BY SUM(amount) DESC, category
+		LIMIT 1
+	`, userID, from, to).Scan(&s.TopCategory, &s.TopCategorySpend)
+	if err != nil && err != sql.ErrNoRows {
+		return nil, err
+	}
+	return &s, nil
+}
+
 func (r *transactionRepository) Delete(userID, id int) error {
 	result, err := r.db.Exec(`
 		UPDATE transactions SET deleted_at = NOW()

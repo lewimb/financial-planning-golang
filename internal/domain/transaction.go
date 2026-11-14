@@ -67,6 +67,15 @@ type RecurringTemplate struct {
 	Next        time.Time
 }
 
+// PeriodSummary totals a user's transactions over a date range.
+type PeriodSummary struct {
+	Income           float64
+	Expense          float64
+	Count            int
+	TopCategory      string
+	TopCategorySpend float64
+}
+
 type MonthlySummaryItem struct {
 	Month   int     `json:"month"`
 	Year    int     `json:"year"`
@@ -112,6 +121,9 @@ type TransactionRepository interface {
 	// (another run got there first, or the user changed the schedule) it
 	// books nothing and returns no ids.
 	BookOccurrences(templateID int, expectedNext time.Time, dates []time.Time, next time.Time) ([]int, error)
+	// GetPeriodSummary totals transactions dated from (inclusive) to to
+	// (exclusive).
+	GetPeriodSummary(userID int, from, to time.Time) (*PeriodSummary, error)
 	Delete(userID, id int) error
 	GetMonthlyExpenses(userID int) (float64, error)
 	GetMonthlyIncome(userID int) (float64, error)

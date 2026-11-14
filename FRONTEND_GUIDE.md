@@ -819,5 +819,6 @@ All errors return `{ "error": "description" }`, plus `reason` on 503s. This incl
 - **ML timeouts:** forecast up to 60 s (show persistent skeleton); analysis, anomaly, insights up to 10 s (standard loading state). Never auto-retry ML endpoints.
 - **ML anomaly `summary` removed:** response no longer includes a `summary` string — derive display text from `anomalies.length` client-side.
 - **Profile goals vs savings goals:** `financial_goals` in the profile (strings like `"house"`) are different from Goals (savings targets with amounts and deadlines).
+- **Notification types:** `BUDGET_WARNING`, `BUDGET_EXCEEDED` (after transaction writes), and, checked once a day for users with the toggle on: `GOAL_DEADLINE` (unfinished goal due within 7 days), `ANOMALY` (an unusually high spending day in the last week), `WEEKLY_SUMMARY` (last Monday–Sunday's totals). `WEEKLY_SUMMARY` is new: add it to the bell's type list and labels. All are in-app; the Settings text "weekly financial summary by email" is inaccurate, as no email is sent. `push_enabled` is stored but does nothing.
 - **Forecast jobs** belong to the user who started them: polling someone else's `job_id`, an unknown one, or one older than an hour is a 404.
 - **`GET /reports/category-breakdown`** returns `data` as an object keyed by category name (`{ "Makanan": 50000 }`), not an array.

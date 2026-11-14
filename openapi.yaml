@@ -1085,20 +1085,23 @@ components:
         budget_alerts:
           type: boolean
           default: true
+          description: BUDGET_WARNING / BUDGET_EXCEEDED when a transaction pushes a budget past its alert threshold or limit.
         goal_reminders:
           type: boolean
           default: true
+          description: GOAL_DEADLINE once for each unfinished goal due within the next 7 days. Checked daily.
         anomaly_alerts:
           type: boolean
           default: true
+          description: ANOMALY for each day of the last week the ML service flags as unusually high spending (medium or high severity), once per day. Checked daily; skipped while the ML service is down.
         weekly_summary:
           type: boolean
           default: false
-          description: Receive a weekly financial summary (future cron job)
+          description: WEEKLY_SUMMARY with last Monday–Sunday's income, spending, net and biggest category, as an in-app notification (no email). Not sent for a week without transactions.
         push_enabled:
           type: boolean
           default: false
-          description: Enable push notifications (future FCM integration)
+          description: 'Stored only: there is no push delivery yet.'
       example:
         budget_alerts: true
         goal_reminders: true
@@ -3371,6 +3374,7 @@ paths:
                             - BUDGET_EXCEEDED
                             - GOAL_DEADLINE
                             - ANOMALY
+                            - WEEKLY_SUMMARY
                         title:
                           type: string
                         message:

@@ -155,7 +155,7 @@ func main() {
 	mlClient := ml.NewClient()
 	mlUC := usecase.NewMLUseCase(txRepo, mlClient)
 	profileUC := usecase.NewFinancialProfileUseCase(profileRepo)
-	notifUC := usecase.NewNotificationUseCase(notifRepo, budgetRepo)
+	notifUC := usecase.NewNotificationUseCase(notifRepo, budgetRepo, goalRepo, txRepo, mlUC)
 	activityLogUC := usecase.NewActivityLogUseCase(activityRepo)
 	reportsUC := usecase.NewReportsUseCase(txRepo, budgetRepo, goalRepo)
 	insightsUC := usecase.NewInsightsUseCase(txRepo, budgetRepo, goalRepo)
@@ -205,6 +205,8 @@ func main() {
 	// Recurring transactions book each occurrence when it falls due; the
 	// user's budget alerts then see it like any other spending.
 	go txUC.RunRecurringLoop(ctx, time.Hour, notifUC.CheckBudgetAlerts)
+	// Goal reminders, anomaly alerts and the weekly summary, once a day.
+	go notifUC.RunScheduledChecks(ctx, time.Hour)
 
 	port := os.Getenv("PORT")
 	if port == "" {

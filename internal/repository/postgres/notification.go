@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/financial-planning/internal/domain"
@@ -140,6 +141,52 @@ func (r *notificationRepository) UpsertPreferences(userID int, prefs domain.Noti
 		prefs.WeeklySummary, prefs.PushEnabled, time.Now(),
 	)
 	return err
+}
+
+func (r *notificationRepository) ExistsSince(userID int, notifType string, entityID int, since time.Time) (bool, error) {
+	var exists bool
+	err := r.db.QueryRow(`
+		SELECT EXISTS(
+			SELECT 1 FROM notifications
+			WHERE user_id = $1 AND type = $2 AND entity_id = $3 AND created_at > $4
+		)`,
+		userID, notifType, entityID, since,
+	).Scan(&exists)
+	return exists, err
+}
+
+// prefColumns maps each selectable preference to its SQL, with the same
+// default GetPreferences uses for a user who never saved preferences. Only
+// these keys can reach the query, so pref cannot inject SQL.
+var prefColumns = map[string]string{
+	domain.PrefGoalReminders: "COALESCE(np.goal_reminders, TRUE)",
+	domain.PrefAnomalyAlerts: "COALESCE(np.anomaly_alerts, TRUE)",
+	domain.PrefWeeklySummary: "COALESCE(np.weekly_summary, FALSE)",
+}
+
+func (r *notificationRepository) ListUsersWithPreference(pref string) ([]int, error) {
+	col, ok := prefColumns[pref]
+	if !ok {
+		return nil, fmt.Errorf("unknown notification preference %q", pref)
+	}
+	rows, err := r.db.Query(`
+		SELECT u.id FROM users u
+		LEFT JOIN notification_preferences np ON np.user_id = u.id
+		WHERE u.deleted_at IS NULL AND ` + col + `
+		ORDER BY u.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []int{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func (r *notificationRepository) ExistsRecent(userID int, notifType string, entityID int) (bool, error) {

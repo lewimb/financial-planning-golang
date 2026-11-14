@@ -14,6 +14,22 @@ type Notification struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
+// Notification types. The frontend's notification bell labels each one.
+const (
+	NotifBudgetWarning  = "BUDGET_WARNING"
+	NotifBudgetExceeded = "BUDGET_EXCEEDED"
+	NotifGoalDeadline   = "GOAL_DEADLINE"
+	NotifAnomaly        = "ANOMALY"
+	NotifWeeklySummary  = "WEEKLY_SUMMARY"
+)
+
+// Preference columns that scheduled checks select users by.
+const (
+	PrefGoalReminders = "goal_reminders"
+	PrefAnomalyAlerts = "anomaly_alerts"
+	PrefWeeklySummary = "weekly_summary"
+)
+
 type NotificationPreferences struct {
 	BudgetAlerts  bool `json:"budget_alerts"`
 	GoalReminders bool `json:"goal_reminders"`
@@ -32,4 +48,10 @@ type NotificationRepository interface {
 	GetPreferences(userID int) (*NotificationPreferences, error)
 	UpsertPreferences(userID int, prefs NotificationPreferences) error
 	ExistsRecent(userID int, notifType string, entityID int) (bool, error)
+	// ExistsSince is ExistsRecent with an explicit window.
+	ExistsSince(userID int, notifType string, entityID int, since time.Time) (bool, error)
+	// ListUsersWithPreference returns live users who have pref turned on,
+	// counting users with no saved preferences at the defaults
+	// GetPreferences reports. pref is one of the Pref* constants.
+	ListUsersWithPreference(pref string) ([]int, error)
 }
