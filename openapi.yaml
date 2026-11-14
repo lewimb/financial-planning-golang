@@ -29,6 +29,7 @@ info:
     202 when work continues after the response, 200 otherwise.
     All JSON keys are snake_case.
     Request bodies over 1 MB are refused with 413.
+    Emails are case-insensitive: they are stored lowercased and matched that way.
 
 servers:
   - url: /
@@ -88,8 +89,12 @@ components:
         email:
           type: string
           format: email
+          description: Stored lowercased and trimmed.
         password:
           type: string
+          minLength: 8
+          maxLength: 72
+          description: 8 to 72 bytes (bcrypt reads at most 72).
         name:
           type: string
       example:
@@ -1341,7 +1346,7 @@ paths:
                     type: string
                     example: User created successfully
         '400':
-          description: Validation error
+          description: Invalid email, or password shorter than 8 or longer than 72 bytes
           content:
             application/json:
               schema:
@@ -2577,6 +2582,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          description: 'More than 20 chat requests a minute from this user (reason: rate_limited)'
+          headers:
+            Retry-After:
+              description: Seconds until the limit resets
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/auth/v1/chat/stream:
     post:
       tags:
@@ -2600,6 +2616,17 @@ paths:
                 type: string
         '400':
           description: message is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: 'More than 20 chat requests a minute from this user (reason: rate_limited)'
+          headers:
+            Retry-After:
+              description: Seconds until the limit resets
+              schema:
+                type: integer
           content:
             application/json:
               schema:

@@ -3,9 +3,11 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/financial-planning/utils"
 	"github.com/gin-gonic/gin"
 )
 
@@ -50,5 +52,36 @@ func TestRateLimitRejectsPerIPWithRetryAfter(t *testing.T) {
 	// Another client is unaffected.
 	if w := send("10.0.0.2:5000", ""); w.Code != http.StatusOK {
 		t.Errorf("other IP: %d, want 200", w.Code)
+	}
+}
+
+func TestUserRateLimitCountsPerUserNotPerIP(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	asUser := func(c *gin.Context) {
+		id, _ := strconv.Atoi(c.GetHeader("X-Test-User"))
+		c.Set("claims", utils.MyCustomClaims{Id: id})
+	}
+	r.POST("/chat", asUser, UserRateLimit(2, time.Minute), func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	send := func(user, remoteAddr string) int {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/chat", nil)
+		req.Header.Set("X-Test-User", user)
+		req.RemoteAddr = remoteAddr
+		r.ServeHTTP(w, req)
+		return w.Code
+	}
+
+	// Same user from two IPs shares one budget.
+	if send("1", "10.0.0.1:1") != 200 || send("1", "10.0.0.2:1") != 200 {
+		t.Fatal("first two requests should pass")
+	}
+	if code := send("1", "10.0.0.3:1"); code != http.StatusTooManyRequests {
+		t.Errorf("3rd request from user 1: %d, want 429", code)
+	}
+	// Another user on the same IP is unaffected.
+	if code := send("2", "10.0.0.1:1"); code != http.StatusOK {
+		t.Errorf("user 2: %d, want 200", code)
 	}
 }

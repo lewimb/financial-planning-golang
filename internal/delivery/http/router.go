@@ -90,8 +90,11 @@ func Setup(r *gin.Engine, deps Deps) {
 	api.GET("/dashboard", dH.Get)
 
 	cH := handler.NewChatHandler(deps.ChatUC)
-	api.POST("/chat", cH.Ask)
-	api.POST("/chat/stream", cH.AskStream)
+	// Every chat call spends the shared Gemini quota; one user scripting
+	// requests must not exhaust it for everyone.
+	chatLimit := middleware.UserRateLimit(20, time.Minute)
+	api.POST("/chat", chatLimit, cH.Ask)
+	api.POST("/chat/stream", chatLimit, cH.AskStream)
 	api.GET("/chat/history", cH.GetHistory)
 	api.DELETE("/chat/history", cH.ClearHistory)
 

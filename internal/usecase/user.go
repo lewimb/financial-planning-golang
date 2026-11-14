@@ -28,6 +28,20 @@ const (
 	failedLoginsWindow = 15 * time.Minute
 )
 
+// Password length bounds. bcrypt only reads the first 72 bytes and
+// golang.org/x/crypto refuses longer input outright, which used to surface
+// as a 500.
+const (
+	minPasswordLen = 8
+	maxPasswordLen = 72
+)
+
+// normalizeEmail is how every email is stored and looked up, so login is
+// case-insensitive and one address cannot register twice in two casings.
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
 type UserUseCase struct {
 	repo         domain.UserRepository
 	failedLogins *ratelimit.Window
@@ -46,6 +60,13 @@ func (uc *UserUseCase) GetMe(userID int) (*domain.UserResponse, error) {
 }
 
 func (uc *UserUseCase) Register(email, password, name string) (*domain.UserResponse, error) {
+	if len(password) < minPasswordLen {
+		return nil, invalidInput("password must be at least %d characters", minPasswordLen)
+	}
+	if len(password) > maxPasswordLen {
+		return nil, invalidInput("password must be at most %d bytes", maxPasswordLen)
+	}
+	email = normalizeEmail(email)
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), 10)
 	if err != nil {
 		log.Printf("user: Register bcrypt error email=%s: %v", email, err)
@@ -66,7 +87,8 @@ func (uc *UserUseCase) Register(email, password, name string) (*domain.UserRespo
 // be probed at all. Unknown emails count as failures too, which keeps the
 // throttle from revealing which emails are registered.
 func (uc *UserUseCase) Login(email, password string) (*domain.User, string, error) {
-	key := strings.ToLower(strings.TrimSpace(email))
+	email = normalizeEmail(email)
+	key := email
 	if blocked, _ := uc.failedLogins.Blocked(key); blocked {
 		return nil, "", ErrTooManyAttempts
 	}

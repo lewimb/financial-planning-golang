@@ -33,7 +33,7 @@ func (h *UserHandler) Register(c *gin.Context) {
 			fail(c, 409, "User already exists")
 			return
 		}
-		internalError(c, err)
+		respondError(c, err)
 		return
 	}
 	created(c, user, "User created successfully")

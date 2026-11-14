@@ -107,7 +107,12 @@ POST /api/v1/register
 
 // Error 409 — email already in use
 { "error": "User already exists" }
+
+// Error 400 — password too short or too long
+{ "error": "password must be at least 8 characters" }
 ```
+
+Passwords must be 8–72 characters. Emails are case-insensitive: `Ana@Gmail.com` and `ana@gmail.com` are the same account, stored lowercased.
 
 ---
 
@@ -722,6 +727,9 @@ POST /api/auth/v1/chat
 
 // Error 503 — Gemini unavailable or overloaded
 { "error": "AI service unavailable", "reason": "unavailable" }
+
+// Error 429 — more than 20 chat requests a minute (see Retry-After)
+{ "error": "too many requests, try again later", "reason": "rate_limited" }
 ```
 
 The AI has access to: current month income/expense, budget status, active goals, and the user's financial profile.  
@@ -790,7 +798,7 @@ Frontend receives structured JSON
 | `404` | Resource not found (or profile not set up) |
 | `409` | Conflict — duplicate resource |
 | `413` | Request body over 1 MB |
-| `429` | Rate limited (`reason: rate_limited`) — wait the `Retry-After` seconds. Login and register allow 10 requests a minute per IP; login locks an email for 15 minutes after 5 failed attempts |
+| `429` | Rate limited (`reason: rate_limited`) — wait the `Retry-After` seconds. Login and register allow 10 requests a minute per IP; login locks an email for 15 minutes after 5 failed attempts; chat allows 20 requests a minute per user |
 | `500` | Server error — body is always `{ "error": "internal server error" }` |
 | `503` | External service (Gemini / ML) unavailable — show feature-specific fallback; `reason` says why |
 

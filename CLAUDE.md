@@ -144,6 +144,8 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 - The JWT carries a 1-hour `exp` claim (`utils/jwt.go`); an expired token is a 401.
 - Login and register share a per-IP limit of 10 requests a minute (`middleware.RateLimit`). Login also refuses an email after 5 failed attempts in 15 minutes (`UserUseCase`), until the window ends or a login succeeds. Both answer 429 with `reason: rate_limited`. Wrong credentials are 401.
 - Forecast jobs (`/ml/forecast/start`, `/ml/forecast/status/:job_id`) are pollable only by the user who started them; `MLUseCase` keeps job owners in memory for an hour.
+- Emails are lowercased and trimmed on register and login (`normalizeEmail`), and migration 000026 enforces a case-insensitive unique index. Passwords on register must be 8–72 bytes.
+- `/chat` and `/chat/stream` allow 20 requests a minute per user (`middleware.UserRateLimit`): every call spends the shared Gemini quota.
 
 ## Server Limits
 
