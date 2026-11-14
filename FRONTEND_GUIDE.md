@@ -372,6 +372,8 @@ POST /api/auth/v1/budgets
 GET /api/auth/v1/budgets/usage?year=2026&month=5
 ```
 
+`year` and `month` are optional and default to the current month.
+
 ```json
 // Response — [] when there are no budgets
 { "data": [

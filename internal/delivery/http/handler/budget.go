@@ -2,6 +2,7 @@ package handler
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/financial-planning/internal/domain"
 	"github.com/financial-planning/internal/usecase"
@@ -59,19 +60,26 @@ func (h *BudgetHandler) Create(c *gin.Context) {
 
 func (h *BudgetHandler) GetUsage(c *gin.Context) {
 	userID := utils.ClaimId(c)
-	year, err := strconv.Atoi(c.Query("year"))
-	if err != nil {
-		fail(c, 400, "invalid year")
-		return
-	}
-	monthStr := c.Query("month")
-	var month int
-	if monthStr != "" {
-		month, err = strconv.Atoi(monthStr)
+	// Both default to the current period. A missing month used to become
+	// month 0, which matches no transaction, so every MONTHLY budget showed
+	// 0 spent and SAFE.
+	now := time.Now()
+	year, month := now.Year(), int(now.Month())
+	if s := c.Query("year"); s != "" {
+		y, err := strconv.Atoi(s)
 		if err != nil {
+			fail(c, 400, "invalid year")
+			return
+		}
+		year = y
+	}
+	if s := c.Query("month"); s != "" {
+		m, err := strconv.Atoi(s)
+		if err != nil || m < 1 || m > 12 {
 			fail(c, 400, "invalid month")
 			return
 		}
+		month = m
 	}
 	result, err := h.uc.GetUsage(userID, month, year)
 	if err != nil {

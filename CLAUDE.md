@@ -152,7 +152,7 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 
 - **Transactions** — `type` must be `INCOME` or `EXPENSE` (normalized to uppercase in use case). `amount` is stored as int, returned as float64. Supports pagination (`limit`/`offset`) and optional month/year filtering via `EXTRACT()`.
 
-- **Budgets** — `period` must be `MONTHLY` or `YEARLY`. `alert_threshold` defaults to 80 (%). Usage endpoint (`GET /budgets/usage`) compares current month spending to the previous month and returns `SAFE` / `WARNING` / `EXCEEDED` based on `alert_threshold`. Update uses `NULLIF` so zero values mean "no change".
+- **Budgets** — `period` must be `MONTHLY` or `YEARLY`. `alert_threshold` defaults to 80 (%). Usage endpoint (`GET /budgets/usage`, `year`/`month` default to now) compares current month spending to the previous month and returns `SAFE` / `WARNING` / `EXCEEDED` based on `alert_threshold`. Update uses `NULLIF` so zero values mean "no change".
 
 - **Goals** — `POST /goals/:id/contributions` body: `{"amount": M}` adds M in SQL (`current_amount = current_amount + $1`), so concurrent contributions add up. The check that all goals together stay within net savings runs inside a transaction that locks the user's goal rows (`FOR UPDATE`, id order). The deprecated `PATCH /goals/contribute` (`{"goal_id", "contribution"}`) sets the total instead. Auto-sets status to `COMPLETED` when `current_amount >= target_amount`. `GoalUseCase` injects `TransactionRepository` to read net savings without cross-domain SQL.
 

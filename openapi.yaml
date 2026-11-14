@@ -1703,15 +1703,16 @@ paths:
       parameters:
         - name: year
           in: query
-          required: true
+          required: false
           schema:
             type: integer
-          description: 4-digit year (e.g. 2025)
+          description: Defaults to the current year.
         - name: month
           in: query
           schema:
             type: integer
-          description: 1–12. Defaults to current month when omitted.
+          description: Month 1–12. Defaults to the current month.
+          required: false
       responses:
         '200':
           description: Budget usage array

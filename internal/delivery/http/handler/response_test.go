@@ -114,8 +114,9 @@ func TestUnmatchedRouteAndPanicUseErrorShape(t *testing.T) {
 // --- one real handler end to end, through its use case, on a fake repo ---
 
 type fakeBudgetRepo struct {
-	budgets []domain.Budget
-	created *domain.Budget
+	budgets               []domain.Budget
+	created               *domain.Budget
+	usageMonth, usageYear int
 }
 
 func (f *fakeBudgetRepo) GetAll(userID int, category, month, year string) ([]domain.Budget, error) {
@@ -130,6 +131,7 @@ func (f *fakeBudgetRepo) GetByID(userID, id int) (*domain.Budget, error) {
 	return nil, domain.ErrNotFound
 }
 func (f *fakeBudgetRepo) GetUsage(userID, month, year int) ([]domain.BudgetUsage, error) {
+	f.usageMonth, f.usageYear = month, year
 	return nil, nil // as a driver returns for zero rows
 }
 func (f *fakeBudgetRepo) Create(userID int, req domain.CreateBudgetRequest) (*domain.Budget, error) {
@@ -197,5 +199,30 @@ func TestBudgetHandlerSpeaksTheEnvelope(t *testing.T) {
 	status, got = call(t, "PUT", "/budgets/1", `{"limit_amount":1}`, budgetRoutes(repo))
 	if status != 500 || got["error"] != "internal server error" {
 		t.Errorf("update failure: %d %v", status, got)
+	}
+}
+
+// A missing month used to reach the query as 0, which matches no
+// transaction, so every monthly budget read as unspent.
+func TestBudgetUsageDefaultsToTheCurrentPeriod(t *testing.T) {
+	repo := &fakeBudgetRepo{}
+	now := time.Now()
+
+	if status, got := call(t, "GET", "/budgets/usage", "", budgetRoutes(repo)); status != 200 {
+		t.Fatalf("no params: %d %v", status, got)
+	}
+	if repo.usageMonth != int(now.Month()) || repo.usageYear != now.Year() {
+		t.Errorf("queried %d-%d, want the current month %d-%d", repo.usageYear, repo.usageMonth, now.Year(), int(now.Month()))
+	}
+
+	call(t, "GET", "/budgets/usage?year=2025&month=3", "", budgetRoutes(repo))
+	if repo.usageMonth != 3 || repo.usageYear != 2025 {
+		t.Errorf("explicit params: queried %d-%d, want 2025-3", repo.usageYear, repo.usageMonth)
+	}
+
+	for _, q := range []string{"?month=13", "?month=0", "?month=x", "?year=x"} {
+		if status, _ := call(t, "GET", "/budgets/usage"+q, "", budgetRoutes(repo)); status != 400 {
+			t.Errorf("%s: %d, want 400", q, status)
+		}
 	}
 }
