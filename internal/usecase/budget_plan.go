@@ -354,6 +354,26 @@ func (uc *BudgetPlanUseCase) Suggest(ctx context.Context, userID, planID int) (*
 
 // narrate is best-effort. If Gemini is unavailable the caller still gets a
 // usable plan, because a demo must not fail on a flaky network.
+// methodDescriptions explain each ML allocation method to Gemini in plain
+// Indonesian. Given the raw code (e.g. STALE_HISTORY), the model can only
+// guess what it means and may describe the plan wrongly.
+var methodDescriptions = map[string]string{
+	"HISTORICAL_PROPHET":    "rata-rata pengeluaran per pos selama tiga bulan penuh terakhir, disesuaikan dengan tren pengeluaran bila datanya cukup",
+	"CURRENT_MONTH_TO_DATE": "pengeluaran bulan ini sejauh ini, karena tidak ada transaksi dalam tiga bulan penuh terakhir; angkanya belum mencakup sisa bulan ini",
+	"STALE_HISTORY":         "rata-rata pengeluaran dari bulan-bulan terakhir yang masih tercatat, karena tidak ada transaksi dalam tiga bulan terakhir maupun bulan ini; datanya sudah lama sehingga bisa kurang mencerminkan kebiasaan sekarang",
+	"COLD_START_503020":     "pembagian awal 50/30/20 untuk kebutuhan, keinginan, dan tabungan, karena belum ada riwayat pengeluaran",
+	"INCOME_BELOW_NEEDS":    "riwayat pengeluaran, tetapi pemasukan tidak cukup bahkan untuk kebutuhan pokok, sehingga pos keinginan dan utang dipangkas habis lalu pos kebutuhan ikut dikurangi",
+}
+
+// describeMethod falls back to the raw code for a method added on the ML
+// side before this list knows it.
+func describeMethod(method string) string {
+	if d, ok := methodDescriptions[method]; ok {
+		return d
+	}
+	return method
+}
+
 func (uc *BudgetPlanUseCase) narrate(ctx context.Context, items []domain.SuggestedItem, available int64, method string) string {
 	if uc.gemini == nil {
 		return ""
@@ -365,12 +385,12 @@ func (uc *BudgetPlanUseCase) narrate(ctx context.Context, items []domain.Suggest
 	}
 
 	prompt := fmt.Sprintf(`Berikut rencana alokasi bulanan seorang pengguna aplikasi keuangan pribadi.
-Total dana tersedia: Rp %d. Metode perhitungan: %s.
+Total dana tersedia: Rp %d. Dasar perhitungan: %s.
 
 %s
 Tulis penjelasan singkat 2-3 kalimat dalam Bahasa Indonesia yang menjelaskan
 mengapa pembagian ini masuk akal. JANGAN mengubah, menghitung ulang, atau
-menyebut angka selain yang tertera di atas.`, available, method, lines)
+menyebut angka selain yang tertera di atas.`, available, describeMethod(method), lines)
 
 	text, err := uc.gemini.Call(ctx, prompt)
 	if err != nil {

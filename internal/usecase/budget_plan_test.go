@@ -499,3 +499,26 @@ func TestCreateRejectsZeroIncome(t *testing.T) {
 		t.Fatalf("want ErrProfileIncomplete, got %v", err)
 	}
 }
+
+// Gemini gets a sentence, not the ML code, for every method the ML service
+// can return; an unknown future code passes through rather than vanishing.
+func TestDescribeMethodCoversEveryMLMethod(t *testing.T) {
+	for _, m := range []string{"HISTORICAL_PROPHET", "CURRENT_MONTH_TO_DATE", "STALE_HISTORY", "COLD_START_503020", "INCOME_BELOW_NEEDS"} {
+		if d := describeMethod(m); d == m || d == "" {
+			t.Errorf("%s has no description", m)
+		}
+	}
+	if got := describeMethod("SOMETHING_NEW"); got != "SOMETHING_NEW" {
+		t.Errorf("unknown method = %q, want it passed through", got)
+	}
+}
+
+// The ML service cuts wants, then debt, then needs, and returns
+// INCOME_BELOW_NEEDS only once needs were cut too. A description that only
+// mentions wants lets Gemini tell the user their needs are untouched.
+func TestDescribeIncomeBelowNeedsSaysNeedsWereCut(t *testing.T) {
+	d := describeMethod("INCOME_BELOW_NEEDS")
+	if !strings.Contains(d, "kebutuhan") {
+		t.Errorf("INCOME_BELOW_NEEDS description %q does not say needs were cut", d)
+	}
+}
