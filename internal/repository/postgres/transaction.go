@@ -19,25 +19,34 @@ func NewTransactionRepository(db *sql.DB) domain.TransactionRepository {
 	return &transactionRepository{db: db}
 }
 
+// GetByUserID filters by year and month independently: a year alone filters
+// to that year. Callers resolve a month without a year (see usecase
+// periodFilter); here it would match that month in every year.
 func (r *transactionRepository) GetByUserID(userID, limit, offset int, year, month string) ([]domain.TransactionResponse, int, error) {
-	query := `SELECT id, amount, category, type, "date"::date, description, is_recurring, COALESCE(recurrence_interval, '') FROM transactions WHERE user_id=$1 AND deleted_at IS NULL`
+	where := ` WHERE user_id=$1 AND deleted_at IS NULL`
 	args := []interface{}{userID}
 
-	if month != "" && year != "" {
-		monthInt, err := strconv.Atoi(month)
-		if err != nil {
-			return nil, 0, fmt.Errorf("invalid month: %v", err)
-		}
+	if year != "" {
 		yearInt, err := strconv.Atoi(year)
 		if err != nil {
 			return nil, 0, fmt.Errorf("invalid year: %v", err)
 		}
-		args = append(args, monthInt, yearInt)
-		query += fmt.Sprintf(` AND EXTRACT(MONTH FROM "date"::date) = $%d AND EXTRACT(YEAR FROM "date"::date) = $%d`, len(args)-1, len(args))
+		args = append(args, yearInt)
+		where += fmt.Sprintf(` AND EXTRACT(YEAR FROM "date"::date) = $%d`, len(args))
+	}
+	if month != "" {
+		monthInt, err := strconv.Atoi(month)
+		if err != nil {
+			return nil, 0, fmt.Errorf("invalid month: %v", err)
+		}
+		args = append(args, monthInt)
+		where += fmt.Sprintf(` AND EXTRACT(MONTH FROM "date"::date) = $%d`, len(args))
 	}
 
-	query += ` ORDER BY "date" DESC`
+	countQuery := `SELECT COUNT(*) FROM transactions` + where
+	countArgs := append([]interface{}{}, args...)
 
+	query := `SELECT id, amount, category, type, "date"::date, description, is_recurring, COALESCE(recurrence_interval, '') FROM transactions` + where + ` ORDER BY "date" DESC`
 	if limit > 0 {
 		args = append(args, limit)
 		query += fmt.Sprintf(" LIMIT $%d", len(args))
@@ -45,16 +54,6 @@ func (r *transactionRepository) GetByUserID(userID, limit, offset int, year, mon
 			args = append(args, offset)
 			query += fmt.Sprintf(" OFFSET $%d", len(args))
 		}
-	}
-
-	countQuery := `SELECT COUNT(*) FROM transactions WHERE user_id=$1 AND deleted_at IS NULL`
-	countArgs := []interface{}{userID}
-
-	if month != "" && year != "" {
-		monthInt, _ := strconv.Atoi(month)
-		yearInt, _ := strconv.Atoi(year)
-		countArgs = append(countArgs, monthInt, yearInt)
-		countQuery += fmt.Sprintf(` AND EXTRACT(MONTH FROM "date"::date) = $%d AND EXTRACT(YEAR FROM "date"::date) = $%d`, len(countArgs)-1, len(countArgs))
 	}
 
 	var totalCount int
@@ -105,14 +104,26 @@ func (r *transactionRepository) Create(userID int, req domain.TransactionRequest
 	))
 }
 
-func (r *transactionRepository) Update(userID, id int, req domain.TransactionRequest) (*domain.TransactionResponse, error) {
+// Update leaves recurrence alone when the request omits it (nil
+// IsRecurring). A transaction that ends up not recurring has no interval.
+func (r *transactionRepository) Update(userID, id int, req domain.UpdateTransactionRequest) (*domain.TransactionResponse, error) {
+	interval := ""
+	if req.RecurrenceInterval != nil {
+		interval = *req.RecurrenceInterval
+	}
 	return scanTransaction(r.db.QueryRow(`
 		UPDATE transactions
 		SET amount = $1, category = $2, type = $3, date = $4, description = $5,
+		    is_recurring = COALESCE($8::boolean, is_recurring),
+		    recurrence_interval = CASE
+		        WHEN NOT COALESCE($8::boolean, is_recurring) THEN NULL
+		        ELSE COALESCE(NULLIF($9::text, ''), recurrence_interval)
+		    END,
 		    updated_at = NOW()
 		WHERE id = $6 AND user_id = $7 AND deleted_at IS NULL
 		`+transactionReturning,
 		req.Amount, req.Category, req.Type, req.Date, req.Description, id, userID,
+		req.IsRecurring, interval,
 	))
 }
 

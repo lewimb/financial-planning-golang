@@ -72,6 +72,7 @@ func (uc *MLUseCase) fetchMLTransactions(userID int, year, month string) ([]ml.T
 // loadMLTransactions is shared by every use case that sends transaction
 // history to the ML service, so the wire format is defined in one place.
 func loadMLTransactions(txRepo domain.TransactionRepository, userID int, year, month string) ([]ml.Transaction, error) {
+	year, month = periodFilter(year, month)
 	txs, _, err := txRepo.GetByUserID(userID, 0, 0, year, month)
 	if err != nil {
 		log.Printf("ml: fetchMLTransactions userID=%d: %v", userID, err)

@@ -2,10 +2,8 @@ package postgres
 
 import (
 	"database/sql"
-	"errors"
 
 	"github.com/financial-planning/internal/domain"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type userRepository struct {
@@ -50,11 +48,10 @@ func (r *userRepository) Create(email, hashedPassword, name string) (int, error)
 		"INSERT INTO users (email, password, name) VALUES ($1, $2, $3) RETURNING id",
 		email, hashedPassword, name,
 	).Scan(&id)
+	if isUniqueViolation(err) {
+		return 0, domain.ErrConflict
+	}
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return 0, domain.ErrConflict
-		}
 		return 0, err
 	}
 	return id, nil

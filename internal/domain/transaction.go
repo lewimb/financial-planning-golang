@@ -12,6 +12,19 @@ type TransactionRequest struct {
 	RecurrenceInterval string    `json:"recurrence_interval"`
 }
 
+// UpdateTransactionRequest is the PUT body. The recurrence fields are
+// pointers: a client that leaves them out (the frontend's edit form does)
+// keeps the transaction's current recurrence instead of clearing it.
+type UpdateTransactionRequest struct {
+	Amount             int       `json:"amount"`
+	Category           string    `json:"category"`
+	Type               string    `json:"type"`
+	Date               time.Time `json:"date"`
+	Description        string    `json:"description"`
+	IsRecurring        *bool     `json:"is_recurring"`
+	RecurrenceInterval *string   `json:"recurrence_interval"`
+}
+
 type TransactionResponse struct {
 	ID                 int       `json:"id"`
 	Amount             float64   `json:"amount"`
@@ -57,7 +70,7 @@ type TransactionRepository interface {
 	// Create and Update return the row as stored, so callers can hand the
 	// client exactly what a later GET would show.
 	Create(userID int, req TransactionRequest) (*TransactionResponse, error)
-	Update(userID, id int, req TransactionRequest) (*TransactionResponse, error)
+	Update(userID, id int, req UpdateTransactionRequest) (*TransactionResponse, error)
 	Delete(userID, id int) error
 	GetMonthlyExpenses(userID int) (float64, error)
 	GetMonthlyIncome(userID int) (float64, error)

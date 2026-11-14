@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 )
 
 type TransactionUseCase struct {
-	repo        domain.TransactionRepository
+	repo         domain.TransactionRepository
 	activityRepo domain.ActivityLogRepository
 }
 
@@ -19,7 +20,18 @@ func NewTransactionUseCase(repo domain.TransactionRepository, activityRepo domai
 	return &TransactionUseCase{repo: repo, activityRepo: activityRepo}
 }
 
+// periodFilter resolves a month given without a year to that month of the
+// current year. The repository filters each independently, so a bare month
+// would otherwise match May of every year, which no caller means.
+func periodFilter(year, month string) (string, string) {
+	if month != "" && year == "" {
+		year = strconv.Itoa(time.Now().Year())
+	}
+	return year, month
+}
+
 func (uc *TransactionUseCase) GetTransactions(userID, limit, offset int, year, month string) ([]domain.TransactionResponse, int, error) {
+	year, month = periodFilter(year, month)
 	txs, total, err := uc.repo.GetByUserID(userID, limit, offset, year, month)
 	if err != nil {
 		log.Printf("transaction: GetTransactions userID=%d: %v", userID, err)
@@ -27,26 +39,42 @@ func (uc *TransactionUseCase) GetTransactions(userID, limit, offset int, year, m
 	return txs, total, err
 }
 
+var validIntervals = map[string]bool{"DAILY": true, "WEEKLY": true, "MONTHLY": true, "YEARLY": true}
+
+// validateTransaction checks the fields Create and Update share and
+// normalises type to upper case.
+func validateTransaction(txType *string, amount int, category string, date time.Time) error {
+	*txType = strings.ToUpper(*txType)
+	if *txType != "INCOME" && *txType != "EXPENSE" {
+		return invalidInput("invalid transaction type: must be INCOME or EXPENSE")
+	}
+	if amount <= 0 {
+		return invalidInput("amount must be greater than 0")
+	}
+	if category == "" {
+		return invalidInput("category is required")
+	}
+	if date.IsZero() {
+		return invalidInput("date is required")
+	}
+	return nil
+}
+
+func errBadInterval() error {
+	return invalidInput("recurrence_interval must be DAILY, WEEKLY, MONTHLY, or YEARLY when is_recurring is true")
+}
+
 func (uc *TransactionUseCase) Create(userID int, req domain.TransactionRequest) (*domain.TransactionResponse, error) {
-	req.Type = strings.ToUpper(req.Type)
-	if req.Type != "INCOME" && req.Type != "EXPENSE" {
-		return nil, invalidInput("invalid transaction type: must be INCOME or EXPENSE")
-	}
-	if req.Amount <= 0 {
-		return nil, invalidInput("amount must be greater than 0")
-	}
-	if req.Category == "" {
-		return nil, invalidInput("category is required")
-	}
-	if req.Date.IsZero() {
-		return nil, invalidInput("date is required")
+	if err := validateTransaction(&req.Type, req.Amount, req.Category, req.Date); err != nil {
+		return nil, err
 	}
 	if req.IsRecurring {
 		req.RecurrenceInterval = strings.ToUpper(req.RecurrenceInterval)
-		valid := map[string]bool{"DAILY": true, "WEEKLY": true, "MONTHLY": true, "YEARLY": true}
-		if !valid[req.RecurrenceInterval] {
-			return nil, invalidInput("recurrence_interval must be DAILY, WEEKLY, MONTHLY, or YEARLY when is_recurring is true")
+		if !validIntervals[req.RecurrenceInterval] {
+			return nil, errBadInterval()
 		}
+	} else {
+		req.RecurrenceInterval = "" // an interval means nothing without recurrence
 	}
 	tx, err := uc.repo.Create(userID, req)
 	if err != nil {
@@ -60,19 +88,23 @@ func (uc *TransactionUseCase) Create(userID int, req domain.TransactionRequest) 
 	return tx, nil
 }
 
-func (uc *TransactionUseCase) Update(userID, id int, req domain.TransactionRequest) (*domain.TransactionResponse, error) {
-	req.Type = strings.ToUpper(req.Type)
-	if req.Type != "INCOME" && req.Type != "EXPENSE" {
-		return nil, invalidInput("invalid transaction type: must be INCOME or EXPENSE")
+// Update changes recurrence only when the request says so. Turning
+// recurrence on needs an interval, exactly as on create; an interval sent on
+// its own must still be a valid one.
+func (uc *TransactionUseCase) Update(userID, id int, req domain.UpdateTransactionRequest) (*domain.TransactionResponse, error) {
+	if err := validateTransaction(&req.Type, req.Amount, req.Category, req.Date); err != nil {
+		return nil, err
 	}
-	if req.Amount <= 0 {
-		return nil, invalidInput("amount must be greater than 0")
+	if req.RecurrenceInterval != nil {
+		v := strings.ToUpper(*req.RecurrenceInterval)
+		req.RecurrenceInterval = &v
+		if v != "" && !validIntervals[v] {
+			return nil, errBadInterval()
+		}
 	}
-	if req.Category == "" {
-		return nil, invalidInput("category is required")
-	}
-	if req.Date.IsZero() {
-		return nil, invalidInput("date is required")
+	if req.IsRecurring != nil && *req.IsRecurring &&
+		(req.RecurrenceInterval == nil || *req.RecurrenceInterval == "") {
+		return nil, errBadInterval()
 	}
 	tx, err := uc.repo.Update(userID, id, req)
 	if err != nil {

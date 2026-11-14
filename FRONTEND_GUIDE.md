@@ -251,7 +251,7 @@ All query params optional. `limit=0` returns all records.
 ```
 
 `meta.total` = total matching records (not page count). Pages = `Math.ceil(meta.total / meta.limit)`.
-A non-numeric `month` or `year` is a 400.
+A non-numeric `month` or `year` is a 400. `year` alone filters to that year; `month` without `year` means that month of the current year.
 
 ---
 
@@ -289,7 +289,7 @@ POST /api/auth/v1/transactions
 PUT /api/auth/v1/transactions/:id
 ```
 
-Same body as create. Returns `{ "data": <transaction>, "message": "Transaction updated successfully" }`; 404 if it does not exist.
+Same body as create, except `is_recurring` and `recurrence_interval` are optional: leave them out to keep the transaction's current recurrence. Turning recurrence on needs an interval; `"is_recurring": false` clears it. Returns `{ "data": <transaction>, "message": "Transaction updated successfully" }`; 404 if it does not exist.
 
 ---
 
@@ -427,6 +427,9 @@ PUT /api/auth/v1/budgets/:id
 
 // Response 200
 { "data": { ...the budget as stored... }, "message": "Budget updated successfully" }
+
+// Error 409 — renaming onto a category that already has a budget
+{ "error": "already exists" }
 ```
 
 ---

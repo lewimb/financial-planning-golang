@@ -161,7 +161,7 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 
 ## Domain Notes
 
-- **Transactions** — `type` must be `INCOME` or `EXPENSE` (normalized to uppercase in use case). `amount` is stored as int, returned as float64. Supports pagination (`limit`/`offset`) and optional month/year filtering via `EXTRACT()`.
+- **Transactions** — `type` must be `INCOME` or `EXPENSE` (normalized to uppercase in use case). `amount` is stored as int, returned as float64. Supports pagination (`limit`/`offset`) and optional month/year filtering via `EXTRACT()`: year and month filter independently, and a month without a year means the current year (`periodFilter`). `PUT /transactions/:id` takes `UpdateTransactionRequest`, whose `is_recurring`/`recurrence_interval` are optional and kept when omitted.
 
 - **Budgets** — `period` must be `MONTHLY` or `YEARLY`. `alert_threshold` defaults to 80 (%). Usage endpoint (`GET /budgets/usage`, `year`/`month` default to now) compares current month spending to the previous month and returns `SAFE` / `WARNING` / `EXCEEDED` based on `alert_threshold`. Update uses `NULLIF` so zero values mean "no change".
 

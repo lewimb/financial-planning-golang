@@ -1316,6 +1316,49 @@ components:
           description: Added to current_amount (not the new total).
       example:
         amount: 200000
+    UpdateTransactionRequest:
+      type: object
+      required:
+        - amount
+        - category
+        - type
+        - date
+      properties:
+        amount:
+          type: integer
+          description: Amount in smallest currency unit (e.g. IDR — no decimal)
+        category:
+          type: string
+        type:
+          type: string
+          enum:
+            - INCOME
+            - EXPENSE
+          description: Case-insensitive; normalised to uppercase server-side
+        date:
+          type: string
+          format: date-time
+        description:
+          type: string
+        is_recurring:
+          type: boolean
+          description: Omit to keep the current value.
+        recurrence_interval:
+          type: string
+          enum:
+            - DAILY
+            - WEEKLY
+            - MONTHLY
+            - YEARLY
+          description: Required when is_recurring is true. Omit to keep the current interval.
+      example:
+        amount: 500000
+        category: Food
+        type: EXPENSE
+        date: 2025-05-01T00:00:00Z
+        description: Lunch
+        is_recurring: false
+      description: 'Like TransactionRequest, but is_recurring and recurrence_interval are optional: omit them to keep the current recurrence. Turning recurrence on needs an interval; turning it off clears it.'
 
 paths:
   # ── Auth ────────────────────────────────────────────────────────────────────
@@ -1438,12 +1481,12 @@ paths:
           in: query
           schema:
             type: string
-          description: "Filter by month number (1–12)"
+          description: "Filter by month number (1–12). Without year, means that month of the current year."
         - name: year
           in: query
           schema:
             type: string
-          description: "Filter by 4-digit year"
+          description: "Filter by 4-digit year; on its own, filters to the whole year."
         - name: limit
           in: query
           schema:
@@ -1582,7 +1625,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TransactionRequest'
+              $ref: '#/components/schemas/UpdateTransactionRequest'
       responses:
         '200':
           description: Transaction updated
@@ -1860,6 +1903,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: Budget not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Another budget already uses that category
           content:
             application/json:
               schema:
@@ -3180,8 +3229,8 @@ paths:
       security:
         - bearerAuth: []
       parameters:
-        - {name: month, in: query, schema: {type: string}}
-        - {name: year, in: query, schema: {type: string}}
+        - {name: month, in: query, schema: {type: string}, description: 'Filter by month number (1–12). Without year, means that month of the current year.'}
+        - {name: year, in: query, schema: {type: string}, description: 'Filter by 4-digit year; on its own, filters to the whole year.'}
       responses:
         '200':
           description: CSV file

@@ -80,7 +80,7 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 		fail(c, 400, "invalid transaction id")
 		return
 	}
-	var req domain.TransactionRequest
+	var req domain.UpdateTransactionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, 400, "invalid request body")
 		return

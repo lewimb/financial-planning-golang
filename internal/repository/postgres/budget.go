@@ -176,16 +176,24 @@ func (r *budgetRepository) Create(userID int, req domain.CreateBudgetRequest) (*
 	if exists {
 		return nil, domain.ErrConflict
 	}
-	return scanBudget(r.db.QueryRow(`
+	// The EXISTS check above answers the common case; a concurrent create
+	// of the same category passes it too and is caught by the unique index.
+	b, err := scanBudget(r.db.QueryRow(`
 		INSERT INTO budgets (user_id, category, period, month, year, limit_amount, alert_threshold)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING `+budgetColumns+`
 	`, userID, req.Category, req.Period, req.Month, req.Year, req.LimitAmount, req.AlertThreshold))
+	if isUniqueViolation(err) {
+		return nil, domain.ErrConflict
+	}
+	return b, err
 }
 
 // Update uses NULLIF so a zero or empty field means "leave unchanged".
+// Renaming to a category that already has a budget hits the unique index:
+// that is a conflict, not a server fault.
 func (r *budgetRepository) Update(userID, id, limitAmount, alertThreshold int, category string) (*domain.Budget, error) {
-	return scanBudget(r.db.QueryRow(`
+	b, err := scanBudget(r.db.QueryRow(`
 		UPDATE budgets
 		SET limit_amount = COALESCE(NULLIF($1, 0), limit_amount),
 		    alert_threshold = COALESCE(NULLIF($2, 0), alert_threshold),
@@ -194,6 +202,10 @@ func (r *budgetRepository) Update(userID, id, limitAmount, alertThreshold int, c
 		WHERE user_id = $4 AND id = $5 AND deleted_at IS NULL
 		RETURNING `+budgetColumns+`
 	`, limitAmount, alertThreshold, category, userID, id))
+	if isUniqueViolation(err) {
+		return nil, domain.ErrConflict
+	}
+	return b, err
 }
 
 func (r *budgetRepository) Delete(userID, id int) error {
