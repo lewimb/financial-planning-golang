@@ -18,6 +18,16 @@ func NewMLHandler(uc *usecase.MLUseCase) *MLHandler {
 	return &MLHandler{uc: uc}
 }
 
+// respondMLError maps an ML failure: 503 when the ML service is down, so the
+// client can show a "try later" state; anything else is a server fault.
+func respondMLError(c *gin.Context, err error) {
+	if errors.Is(err, usecase.ErrMLUnavailable) {
+		failWithReason(c, http.StatusServiceUnavailable, "ML service unavailable", "unavailable")
+		return
+	}
+	internalError(c, err)
+}
+
 func (h *MLHandler) GetAnalysis(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	year := c.Query("year")
@@ -25,15 +35,11 @@ func (h *MLHandler) GetAnalysis(c *gin.Context) {
 
 	result, err := h.uc.GetAnalysis(userID, year, month)
 	if err != nil {
-		if errors.Is(err, usecase.ErrMLUnavailable) {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "ML service unavailable"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		respondMLError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, result)
+	ok(c, result)
 }
 
 func (h *MLHandler) GetAnomaly(c *gin.Context) {
@@ -43,15 +49,11 @@ func (h *MLHandler) GetAnomaly(c *gin.Context) {
 
 	result, err := h.uc.GetAnomaly(userID, year, month)
 	if err != nil {
-		if errors.Is(err, usecase.ErrMLUnavailable) {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "ML service unavailable"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		respondMLError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, result)
+	ok(c, result)
 }
 
 func (h *MLHandler) GetForecast(c *gin.Context) {
@@ -68,15 +70,11 @@ func (h *MLHandler) GetForecast(c *gin.Context) {
 
 	result, err := h.uc.GetForecast(userID, periods, year, month)
 	if err != nil {
-		if errors.Is(err, usecase.ErrMLUnavailable) {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "ML service unavailable"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		respondMLError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, result)
+	ok(c, result)
 }
 
 func (h *MLHandler) GetInsights(c *gin.Context) {
@@ -86,15 +84,11 @@ func (h *MLHandler) GetInsights(c *gin.Context) {
 
 	result, err := h.uc.GetInsights(userID, year, month)
 	if err != nil {
-		if errors.Is(err, usecase.ErrMLUnavailable) {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "ML service unavailable"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		respondMLError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, result)
+	ok(c, result)
 }
 
 func (h *MLHandler) StartForecast(c *gin.Context) {
@@ -111,14 +105,10 @@ func (h *MLHandler) StartForecast(c *gin.Context) {
 
 	result, err := h.uc.StartForecast(userID, periods, year, month)
 	if err != nil {
-		if errors.Is(err, usecase.ErrMLUnavailable) {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "ML service unavailable"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		respondMLError(c, err)
 		return
 	}
-	c.JSON(http.StatusAccepted, result)
+	accepted(c, result)
 }
 
 func (h *MLHandler) GetForecastStatus(c *gin.Context) {
@@ -126,12 +116,8 @@ func (h *MLHandler) GetForecastStatus(c *gin.Context) {
 
 	result, err := h.uc.GetForecastStatus(jobID)
 	if err != nil {
-		if errors.Is(err, usecase.ErrMLUnavailable) {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "ML service unavailable"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		respondMLError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, result)
+	ok(c, result)
 }

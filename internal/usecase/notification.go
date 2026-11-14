@@ -63,12 +63,14 @@ func (uc *NotificationUseCase) GetPreferences(userID int) (*domain.NotificationP
 	return prefs, err
 }
 
-func (uc *NotificationUseCase) UpdatePreferences(userID int, prefs domain.NotificationPreferences) error {
+// UpdatePreferences returns the stored preferences, which is what a later
+// GET would show, rather than echoing the request back.
+func (uc *NotificationUseCase) UpdatePreferences(userID int, prefs domain.NotificationPreferences) (*domain.NotificationPreferences, error) {
 	if err := uc.repo.UpsertPreferences(userID, prefs); err != nil {
 		log.Printf("notification: UpdatePreferences userID=%d: %v", userID, err)
-		return err
+		return nil, err
 	}
-	return nil
+	return uc.GetPreferences(userID)
 }
 
 // CheckBudgetAlerts inspects current month budget usage and creates

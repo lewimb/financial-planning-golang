@@ -25,10 +25,10 @@ func (h *ReportsHandler) GetMonthlySummary(c *gin.Context) {
 	}
 	data, err := h.uc.GetMonthlySummary(userID, months)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": data})
+	ok(c, data)
 }
 
 func (h *ReportsHandler) GetCategoryBreakdown(c *gin.Context) {
@@ -37,10 +37,10 @@ func (h *ReportsHandler) GetCategoryBreakdown(c *gin.Context) {
 	month := c.Query("month")
 	data, err := h.uc.GetCategoryBreakdown(userID, year, month)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": data})
+	ok(c, data)
 }
 
 func (h *ReportsHandler) GetSavingsRate(c *gin.Context) {
@@ -51,10 +51,10 @@ func (h *ReportsHandler) GetSavingsRate(c *gin.Context) {
 	}
 	data, err := h.uc.GetSavingsRate(userID, months)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": data})
+	ok(c, data)
 }
 
 func (h *ReportsHandler) GetNetWorth(c *gin.Context) {
@@ -65,20 +65,20 @@ func (h *ReportsHandler) GetNetWorth(c *gin.Context) {
 	}
 	data, err := h.uc.GetNetWorth(userID, months)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": data})
+	ok(c, data)
 }
 
 func (h *ReportsHandler) GetMonthComparison(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	data, err := h.uc.GetMonthComparison(userID)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": data})
+	ok(c, data)
 }
 
 // --- Year-based endpoints ---
@@ -91,10 +91,10 @@ func (h *ReportsHandler) GetIncomeExpenseTrend(c *gin.Context) {
 	}
 	data, err := h.uc.GetIncomeExpenseTrend(userID, year)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, data)
+	ok(c, data)
 }
 
 func (h *ReportsHandler) GetNetworthHistory(c *gin.Context) {
@@ -105,10 +105,10 @@ func (h *ReportsHandler) GetNetworthHistory(c *gin.Context) {
 	}
 	data, err := h.uc.GetNetworthHistory(userID, year)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, data)
+	ok(c, data)
 }
 
 func (h *ReportsHandler) GetSavingsRateHistory(c *gin.Context) {
@@ -119,10 +119,10 @@ func (h *ReportsHandler) GetSavingsRateHistory(c *gin.Context) {
 	}
 	data, err := h.uc.GetSavingsRateHistory(userID, year)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, data)
+	ok(c, data)
 }
 
 func (h *ReportsHandler) GetMonthComparisonByDate(c *gin.Context) {
@@ -138,10 +138,10 @@ func (h *ReportsHandler) GetMonthComparisonByDate(c *gin.Context) {
 	}
 	data, err := h.uc.GetMonthComparisonByDate(userID, month, year)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, data)
+	ok(c, data)
 }
 
 func (h *ReportsHandler) GetCategoryBreakdownDetailed(c *gin.Context) {
@@ -157,8 +157,8 @@ func (h *ReportsHandler) GetCategoryBreakdownDetailed(c *gin.Context) {
 	}
 	data, err := h.uc.GetCategoryBreakdownDetailed(userID, month, year)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, data)
+	ok(c, data)
 }

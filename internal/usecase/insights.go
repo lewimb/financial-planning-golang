@@ -121,7 +121,7 @@ type InsightsResponse struct {
 }
 
 func (uc *InsightsUseCase) GetInsights(userID, month, year int) (*InsightsResponse, error) {
-	var insights []InsightItem
+	insights := []InsightItem{}
 
 	goals, err := uc.goalRepo.GetAll(userID, false)
 	if err != nil {
@@ -237,7 +237,7 @@ func (uc *InsightsUseCase) GetRecommendations(userID int) (*RecommendationsRespo
 	month := int(now.Month())
 	year := now.Year()
 
-	var recs []RecommendationItem
+	recs := []RecommendationItem{}
 
 	summary, err := uc.txRepo.GetMonthlySummary(userID, 1)
 	if err != nil {

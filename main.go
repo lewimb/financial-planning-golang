@@ -10,6 +10,7 @@ import (
 	"time"
 
 	delivery "github.com/financial-planning/internal/delivery/http"
+	"github.com/financial-planning/internal/delivery/http/handler"
 	"github.com/financial-planning/internal/ml"
 	"github.com/financial-planning/internal/repository/postgres"
 	"github.com/financial-planning/internal/usecase"
@@ -127,7 +128,7 @@ func main() {
 
 	// delivery
 	r := gin.New()
-	r.Use(gin.Recovery())
+	r.Use(gin.CustomRecovery(handler.RecoverPanic))
 	r.Use(corsMiddleware())
 	r.Use(skipOptionsLogger())
 	delivery.Setup(r, delivery.Deps{

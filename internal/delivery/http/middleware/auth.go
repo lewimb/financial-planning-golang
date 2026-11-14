@@ -14,14 +14,13 @@ func AuthRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.Request.Header.Get("Authorization")
 		if authHeader == "" {
-			c.JSON(401, gin.H{"message": "Missing Authorization!", "code": 401})
-			c.Abort()
+			// Same {"error"} shape the handlers use for every error.
+			c.AbortWithStatusJSON(401, gin.H{"error": "missing authorization header"})
 			return
 		}
 		arr := strings.Split(authHeader, " ")
 		if len(arr) != 2 {
-			c.JSON(401, gin.H{"error": "authorization header format must be Bearer {token}"})
-			c.Abort()
+			c.AbortWithStatusJSON(401, gin.H{"error": "authorization header format must be Bearer {token}"})
 			return
 		}
 		authToken := arr[1]
@@ -34,8 +33,7 @@ func AuthRequired() gin.HandlerFunc {
 			return []byte(os.Getenv("SECRET_KEY")), nil
 		})
 		if err != nil || !token.Valid {
-			c.JSON(401, gin.H{"error": "Invalid token"})
-			c.Abort()
+			c.AbortWithStatusJSON(401, gin.H{"error": "Invalid token"})
 			return
 		}
 		c.Set("claims", claims)

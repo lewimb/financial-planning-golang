@@ -30,8 +30,8 @@ func (h *ActivityLogHandler) GetActivity(c *gin.Context) {
 
 	logs, total, err := h.uc.GetActivity(userID, limit, offset)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": logs, "total": total})
+	okWithMeta(c, logs, gin.H{"total": total, "limit": limit, "offset": offset})
 }

@@ -162,7 +162,7 @@ type IncomeExpenseTrendPoint struct {
 
 type IncomeExpenseTrendResponse struct {
 	Year int                       `json:"year"`
-	Data []IncomeExpenseTrendPoint `json:"data"`
+	Data []IncomeExpenseTrendPoint `json:"points"`
 }
 
 func (uc *ReportsUseCase) GetIncomeExpenseTrend(userID, year int) (*IncomeExpenseTrendResponse, error) {
@@ -197,7 +197,7 @@ type NetWorthHistoryPoint struct {
 
 type NetWorthHistoryResponse struct {
 	Year int                    `json:"year"`
-	Data []NetWorthHistoryPoint `json:"data"`
+	Data []NetWorthHistoryPoint `json:"points"`
 }
 
 func (uc *ReportsUseCase) GetNetworthHistory(userID, year int) (*NetWorthHistoryResponse, error) {
@@ -234,7 +234,7 @@ type SavingsRateHistoryPoint struct {
 
 type SavingsRateHistoryResponse struct {
 	Year int                       `json:"year"`
-	Data []SavingsRateHistoryPoint `json:"data"`
+	Data []SavingsRateHistoryPoint `json:"points"`
 }
 
 func (uc *ReportsUseCase) GetSavingsRateHistory(userID, year int) (*SavingsRateHistoryResponse, error) {
@@ -342,9 +342,12 @@ func (uc *ReportsUseCase) GetMonthComparisonByDate(userID, month, year int) (*Ne
 }
 
 type CategoryBreakdownResponse struct {
-	Period       struct{ Month, Year int }       `json:"period"`
-	TotalExpense float64                         `json:"total_expense"`
-	Data         []domain.CategoryBreakdownItem  `json:"data"`
+	Period struct {
+		Month int `json:"month"`
+		Year  int `json:"year"`
+	} `json:"period"`
+	TotalExpense float64                        `json:"total_expense"`
+	Data         []domain.CategoryBreakdownItem `json:"categories"`
 }
 
 func (uc *ReportsUseCase) GetCategoryBreakdownDetailed(userID, month, year int) (*CategoryBreakdownResponse, error) {

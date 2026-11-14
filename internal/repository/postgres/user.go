@@ -59,19 +59,20 @@ func (r *userRepository) GetByID(id int) (*domain.UserResponse, error) {
 	return &u, nil
 }
 
-func (r *userRepository) Create(email, hashedPassword, name string) error {
-	_, err := r.db.Exec(
-		"INSERT INTO users (email, password, name) VALUES ($1, $2, $3)",
+func (r *userRepository) Create(email, hashedPassword, name string) (int, error) {
+	var id int
+	err := r.db.QueryRow(
+		"INSERT INTO users (email, password, name) VALUES ($1, $2, $3) RETURNING id",
 		email, hashedPassword, name,
-	)
+	).Scan(&id)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return domain.ErrConflict
+			return 0, domain.ErrConflict
 		}
-		return err
+		return 0, err
 	}
-	return nil
+	return id, nil
 }
 
 func (r *userRepository) UpdateProfile(userID int, req domain.UpdateProfileRequest) (*domain.UserProfileResponse, error) {

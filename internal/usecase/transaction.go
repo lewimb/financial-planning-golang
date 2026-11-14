@@ -27,60 +27,64 @@ func (uc *TransactionUseCase) GetTransactions(userID, limit, offset int, year, m
 	return txs, total, err
 }
 
-func (uc *TransactionUseCase) Create(userID int, req domain.TransactionRequest) error {
+func (uc *TransactionUseCase) Create(userID int, req domain.TransactionRequest) (*domain.TransactionResponse, error) {
 	req.Type = strings.ToUpper(req.Type)
 	if req.Type != "INCOME" && req.Type != "EXPENSE" {
-		return errors.New("invalid transaction type: must be INCOME or EXPENSE")
+		return nil, invalidInput("invalid transaction type: must be INCOME or EXPENSE")
 	}
 	if req.Amount <= 0 {
-		return errors.New("amount must be greater than 0")
+		return nil, invalidInput("amount must be greater than 0")
 	}
 	if req.Category == "" {
-		return errors.New("category is required")
+		return nil, invalidInput("category is required")
 	}
 	if req.Date.IsZero() {
-		return errors.New("date is required")
+		return nil, invalidInput("date is required")
 	}
 	if req.IsRecurring {
 		req.RecurrenceInterval = strings.ToUpper(req.RecurrenceInterval)
 		valid := map[string]bool{"DAILY": true, "WEEKLY": true, "MONTHLY": true, "YEARLY": true}
 		if !valid[req.RecurrenceInterval] {
-			return errors.New("recurrence_interval must be DAILY, WEEKLY, MONTHLY, or YEARLY when is_recurring is true")
+			return nil, invalidInput("recurrence_interval must be DAILY, WEEKLY, MONTHLY, or YEARLY when is_recurring is true")
 		}
 	}
-	if err := uc.repo.Create(userID, req); err != nil {
+	tx, err := uc.repo.Create(userID, req)
+	if err != nil {
 		log.Printf("transaction: Create userID=%d category=%s: %v", userID, req.Category, err)
-		return err
+		return nil, err
 	}
 	if uc.activityRepo != nil {
 		desc := fmt.Sprintf("Created %s transaction: %s %.0f", strings.ToLower(req.Type), req.Category, float64(req.Amount))
 		_ = uc.activityRepo.Log(userID, "CREATE", "transaction", nil, desc)
 	}
-	return nil
+	return tx, nil
 }
 
-func (uc *TransactionUseCase) Update(userID, id int, req domain.TransactionRequest) error {
+func (uc *TransactionUseCase) Update(userID, id int, req domain.TransactionRequest) (*domain.TransactionResponse, error) {
 	req.Type = strings.ToUpper(req.Type)
 	if req.Type != "INCOME" && req.Type != "EXPENSE" {
-		return errors.New("invalid transaction type: must be INCOME or EXPENSE")
+		return nil, invalidInput("invalid transaction type: must be INCOME or EXPENSE")
 	}
 	if req.Amount <= 0 {
-		return errors.New("amount must be greater than 0")
+		return nil, invalidInput("amount must be greater than 0")
 	}
 	if req.Category == "" {
-		return errors.New("category is required")
+		return nil, invalidInput("category is required")
 	}
 	if req.Date.IsZero() {
-		return errors.New("date is required")
+		return nil, invalidInput("date is required")
 	}
-	if err := uc.repo.Update(userID, id, req); err != nil {
-		log.Printf("transaction: Update userID=%d id=%d: %v", userID, id, err)
-		return err
+	tx, err := uc.repo.Update(userID, id, req)
+	if err != nil {
+		if !errors.Is(err, domain.ErrNotFound) {
+			log.Printf("transaction: Update userID=%d id=%d: %v", userID, id, err)
+		}
+		return nil, err
 	}
 	if uc.activityRepo != nil {
 		_ = uc.activityRepo.Log(userID, "UPDATE", "transaction", &id, fmt.Sprintf("Updated transaction #%d", id))
 	}
-	return nil
+	return tx, nil
 }
 
 func (uc *TransactionUseCase) Delete(userID, id int) error {

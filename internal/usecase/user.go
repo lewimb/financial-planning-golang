@@ -36,20 +36,21 @@ func (uc *UserUseCase) GetMe(userID int) (*domain.UserResponse, error) {
 	return user, err
 }
 
-func (uc *UserUseCase) Register(email, password, name string) error {
+func (uc *UserUseCase) Register(email, password, name string) (*domain.UserResponse, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), 10)
 	if err != nil {
 		log.Printf("user: Register bcrypt error email=%s: %v", email, err)
-		return err
+		return nil, err
 	}
-	if err := uc.repo.Create(email, string(hash), name); err != nil {
+	id, err := uc.repo.Create(email, string(hash), name)
+	if err != nil {
 		if errors.Is(err, domain.ErrConflict) {
-			return ErrUserExists
+			return nil, ErrUserExists
 		}
 		log.Printf("user: Register repo.Create email=%s: %v", email, err)
-		return err
+		return nil, err
 	}
-	return nil
+	return uc.repo.GetByID(id)
 }
 
 func (uc *UserUseCase) Login(email, password string) (*domain.User, string, error) {

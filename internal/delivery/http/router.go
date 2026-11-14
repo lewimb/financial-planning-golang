@@ -24,6 +24,8 @@ type Deps struct {
 }
 
 func Setup(r *gin.Engine, deps Deps) {
+	r.NoRoute(handler.RouteNotFound)
+
 	userH := handler.NewUserHandler(deps.UserUC)
 	r.POST("/api/v1/register", userH.Register)
 	r.POST("/api/v1/login", userH.Login)

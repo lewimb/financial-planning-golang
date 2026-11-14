@@ -97,24 +97,19 @@ func (r *goalRepository) GetUpcomingMilestones(userID int) ([]domain.GoalRespons
 	return milestones, rows.Err()
 }
 
-func (r *goalRepository) Create(userID int, req domain.CreateGoalRequest) error {
-	result, err := r.db.Exec(`
+func (r *goalRepository) Create(userID int, req domain.CreateGoalRequest) (int, error) {
+	var id int
+	err := r.db.QueryRow(`
 		INSERT INTO goals (user_id, name, target_amount, description, deadline)
 		SELECT $1, $2, $3, $4, $5 WHERE NOT EXISTS (
 			SELECT 1 FROM goals WHERE user_id = $6 AND name = $7 AND deadline >= NOW()
 		)
-	`, userID, req.Name, req.TargetAmount, req.Description, req.Deadline, userID, req.Name)
-	if err != nil {
-		return err
+		RETURNING id
+	`, userID, req.Name, req.TargetAmount, req.Description, req.Deadline, userID, req.Name).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, domain.ErrConflict
 	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return domain.ErrConflict
-	}
-	return nil
+	return id, err
 }
 
 func (r *goalRepository) Update(id, userID int, req domain.CreateGoalRequest) error {

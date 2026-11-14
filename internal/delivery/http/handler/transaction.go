@@ -2,7 +2,6 @@ package handler
 
 import (
 	"encoding/csv"
-	"errors"
 	"fmt"
 	"strconv"
 
@@ -34,90 +33,98 @@ func (h *TransactionHandler) GetAll(c *gin.Context) {
 		offsetParse = 0
 	}
 
-	transactions, total, err := h.uc.GetTransactions(userID, limitParse, offsetParse, year, month)
-	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+	if !optionalInt(month) || !optionalInt(year) {
+		fail(c, 400, "month and year must be numbers")
 		return
 	}
-	c.JSON(200, gin.H{"data": transactions, "total": total})
+
+	transactions, total, err := h.uc.GetTransactions(userID, limitParse, offsetParse, year, month)
+	if err != nil {
+		internalError(c, err)
+		return
+	}
+	okWithMeta(c, transactions, gin.H{"total": total, "limit": limitParse, "offset": offsetParse})
+}
+
+// optionalInt reports whether s is empty or a whole number.
+func optionalInt(s string) bool {
+	if s == "" {
+		return true
+	}
+	_, err := strconv.Atoi(s)
+	return err == nil
 }
 
 func (h *TransactionHandler) Create(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	var req domain.TransactionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(400, gin.H{"error": "Invalid input: " + err.Error()})
+		fail(c, 400, "Invalid input: "+err.Error())
 		return
 	}
-	if err := h.uc.Create(userID, req); err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
+	tx, err := h.uc.Create(userID, req)
+	if err != nil {
+		respondError(c, err)
 		return
 	}
 	if h.notifUC != nil {
 		go h.notifUC.CheckBudgetAlerts(userID)
 	}
-	c.JSON(200, gin.H{"message": "Transaction created successfully"})
+	created(c, tx, "Transaction created successfully")
 }
 
 func (h *TransactionHandler) Update(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		c.JSON(400, gin.H{"error": "invalid transaction id"})
+		fail(c, 400, "invalid transaction id")
 		return
 	}
 	var req domain.TransactionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(400, gin.H{"error": "invalid request body"})
+		fail(c, 400, "invalid request body")
 		return
 	}
-	if err := h.uc.Update(userID, id, req); err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			c.JSON(404, gin.H{"error": err.Error()})
-			return
-		}
-		c.JSON(400, gin.H{"error": err.Error()})
+	tx, err := h.uc.Update(userID, id, req)
+	if err != nil {
+		respondError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"message": "transaction updated successfully"})
+	done(c, tx, "Transaction updated successfully")
 }
 
 func (h *TransactionHandler) Delete(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		c.JSON(400, gin.H{"error": "invalid transaction id"})
+		fail(c, 400, "invalid transaction id")
 		return
 	}
 	if err := h.uc.Delete(userID, id); err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			c.JSON(404, gin.H{"error": err.Error()})
-			return
-		}
-		c.JSON(500, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"message": "transaction deleted successfully"})
+	done(c, nil, "Transaction deleted successfully")
 }
 
 func (h *TransactionHandler) GetMonthlyExpenses(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	total, err := h.uc.GetMonthlyExpenses(userID)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"total": total, "message": "success"})
+	ok(c, gin.H{"total": total})
 }
 
 func (h *TransactionHandler) GetMonthlyIncome(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	total, err := h.uc.GetMonthlyIncome(userID)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"total": total, "message": "success"})
+	ok(c, gin.H{"total": total})
 }
 
 func (h *TransactionHandler) GetMonthlySummary(c *gin.Context) {
@@ -128,10 +135,10 @@ func (h *TransactionHandler) GetMonthlySummary(c *gin.Context) {
 	}
 	summary, err := h.uc.GetMonthlySummary(userID, months)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": summary, "months": months})
+	okWithMeta(c, summary, gin.H{"months": months})
 }
 
 func (h *TransactionHandler) Export(c *gin.Context) {
@@ -139,9 +146,13 @@ func (h *TransactionHandler) Export(c *gin.Context) {
 	month := c.Query("month")
 	year := c.Query("year")
 
+	if !optionalInt(month) || !optionalInt(year) {
+		fail(c, 400, "month and year must be numbers")
+		return
+	}
 	transactions, _, err := h.uc.GetTransactions(userID, 0, 0, year, month)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
 
@@ -170,24 +181,26 @@ func (h *TransactionHandler) Import(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	var items []domain.ImportTransactionRequest
 	if err := c.ShouldBindJSON(&items); err != nil {
-		c.JSON(400, gin.H{"error": "Invalid request body: " + err.Error()})
+		fail(c, 400, "Invalid request body: "+err.Error())
 		return
 	}
 	if len(items) == 0 {
-		c.JSON(400, gin.H{"error": "No transactions provided"})
+		fail(c, 400, "No transactions provided")
 		return
 	}
 	if len(items) > 500 {
-		c.JSON(400, gin.H{"error": "Maximum 500 transactions per import"})
+		fail(c, 400, "Maximum 500 transactions per import")
 		return
 	}
 	result, err := h.uc.BulkImport(userID, items)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
 	if h.notifUC != nil && result.Imported > 0 {
 		go h.notifUC.CheckBudgetAlerts(userID)
 	}
-	c.JSON(200, gin.H{"data": result, "message": "Import completed"})
+	// 200, not 201: an import is a batch report (some rows may have failed),
+	// not one created resource.
+	done(c, result, "Import completed")
 }

@@ -2,6 +2,7 @@ package domain
 
 import "time"
 
+// Budget is the single shape every budget endpoint returns.
 type Budget struct {
 	ID             int       `json:"id"`
 	UserID         int       `json:"user_id"`
@@ -14,33 +15,10 @@ type Budget struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
-type BudgetResponse struct {
-	ID             int       `json:"id"`
-	UserID         int       `json:"userId"`
-	Category       string    `json:"category"`
-	Period         string    `json:"period"`
-	Month          *int      `json:"month"`
-	Year           *int      `json:"year"`
-	LimitAmount    int       `json:"limitAmount"`
-	AlertThreshold int       `json:"alertThreshold"`
-	CreatedAt      time.Time `json:"createdAt"`
-}
-
 type UpdateBudgetRequest struct {
-	LimitAmount    int    `json:"limitAmount"`
-	AlertThreshold int    `json:"alertThreshold"`
-	Category       string `json:"category"`
-}
-
-type UpdateBudgetResponse struct {
-	ID             int    `json:"id"`
-	UserID         int    `json:"user_id"`
-	Category       string `json:"category"`
-	Period         string `json:"period"`
-	Month          *int   `json:"month"`
-	Year           *int   `json:"year"`
 	LimitAmount    int    `json:"limit_amount"`
 	AlertThreshold int    `json:"alert_threshold"`
+	Category       string `json:"category"`
 }
 
 type CreateBudgetRequest struct {
@@ -67,9 +45,10 @@ type BudgetUsage struct {
 
 type BudgetRepository interface {
 	GetAll(userID int, category, month, year string) ([]Budget, error)
-	GetByID(id int) (*BudgetResponse, error)
+	// GetByID is scoped to the owner: another user's budget is ErrNotFound.
+	GetByID(userID, id int) (*Budget, error)
 	GetUsage(userID, month, year int) ([]BudgetUsage, error)
-	Create(userID int, req CreateBudgetRequest) error
-	Update(userID, id, limitAmount, alertThreshold int, category string) (*UpdateBudgetResponse, error)
+	Create(userID int, req CreateBudgetRequest) (*Budget, error)
+	Update(userID, id, limitAmount, alertThreshold int, category string) (*Budget, error)
 	Delete(userID, id int) error
 }

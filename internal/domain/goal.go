@@ -39,7 +39,9 @@ type GoalRepository interface {
 	CountActive(userID int) (int, error)
 	CountCompletedThisYear(userID int) (int, error)
 	GetUpcomingMilestones(userID int) ([]GoalResponse, error)
-	Create(userID int, req CreateGoalRequest) error
+	// Create returns the new goal's id, or ErrConflict when an unexpired goal
+	// with the same name exists.
+	Create(userID int, req CreateGoalRequest) (int, error)
 	Update(id, userID int, req CreateGoalRequest) error
 	Delete(id, userID int) error
 	Contribute(id, userID, amount int) error

@@ -23,50 +23,44 @@ func (h *ChatHandler) Ask(c *gin.Context) {
 
 	var req domain.ChatRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "message is required"})
+		fail(c, http.StatusBadRequest, "message is required")
 		return
 	}
 
 	reply, err := h.uc.Ask(c.Request.Context(), userID, req.Message)
 	if err != nil {
 		if errors.Is(err, usecase.ErrChatOverloaded) {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"error":  "AI service is currently overloaded",
-				"reason": "overloaded",
-			})
+			failWithReason(c, http.StatusServiceUnavailable, "AI service is currently overloaded", "overloaded")
 			return
 		}
 		if errors.Is(err, usecase.ErrChatUnavailable) {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"error":  "AI service unavailable",
-				"reason": "unavailable",
-			})
+			failWithReason(c, http.StatusServiceUnavailable, "AI service unavailable", "unavailable")
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		internalError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, domain.ChatResponse{Reply: reply})
+	ok(c, domain.ChatResponse{Reply: reply})
 }
 
 func (h *ChatHandler) GetHistory(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	logs, err := h.uc.GetHistory(userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"data": logs})
+	ok(c, logs)
 }
 
 func (h *ChatHandler) ClearHistory(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	if err := h.uc.ClearHistory(userID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "chat history cleared"})
+	done(c, nil, "Chat history cleared")
 }
 
 func (h *ChatHandler) AskStream(c *gin.Context) {
@@ -74,10 +68,13 @@ func (h *ChatHandler) AskStream(c *gin.Context) {
 
 	var req domain.ChatRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "message is required"})
+		fail(c, http.StatusBadRequest, "message is required")
 		return
 	}
 
+	// Server-sent events, not JSON: each "message" event carries
+	// {"content": chunk}, then a final "done" or "error" event. The error
+	// event uses the same {"error", "reason"} shape as JSON errors.
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-cache")
 	c.Header("Connection", "keep-alive")

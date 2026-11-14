@@ -54,8 +54,10 @@ type ImportResult struct {
 
 type TransactionRepository interface {
 	GetByUserID(userID, limit, offset int, year, month string) ([]TransactionResponse, int, error)
-	Create(userID int, req TransactionRequest) error
-	Update(userID, id int, req TransactionRequest) error
+	// Create and Update return the row as stored, so callers can hand the
+	// client exactly what a later GET would show.
+	Create(userID int, req TransactionRequest) (*TransactionResponse, error)
+	Update(userID, id int, req TransactionRequest) (*TransactionResponse, error)
 	Delete(userID, id int) error
 	GetMonthlyExpenses(userID int) (float64, error)
 	GetMonthlyIncome(userID int) (float64, error)

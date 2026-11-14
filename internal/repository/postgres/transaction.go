@@ -79,34 +79,41 @@ func (r *transactionRepository) GetByUserID(userID, limit, offset int, year, mon
 	return transactions, totalCount, rows.Err()
 }
 
-func (r *transactionRepository) Create(userID int, req domain.TransactionRequest) error {
-	_, err := r.db.Exec(
-		`INSERT INTO transactions (amount, category, type, date, description, user_id, is_recurring, recurrence_interval)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''))`,
-		req.Amount, req.Category, req.Type, req.Date, req.Description, userID,
-		req.IsRecurring, req.RecurrenceInterval,
-	)
-	return err
+// transactionReturning matches the column list and casts GetByUserID reads,
+// so a created or updated row serialises identically to a listed one.
+const transactionReturning = `RETURNING id, amount, category, type, "date"::date, description, is_recurring, COALESCE(recurrence_interval, '')`
+
+func scanTransaction(row *sql.Row) (*domain.TransactionResponse, error) {
+	var t domain.TransactionResponse
+	err := row.Scan(&t.ID, &t.Amount, &t.Category, &t.Type, &t.Date, &t.Description, &t.IsRecurring, &t.RecurrenceInterval)
+	if err == sql.ErrNoRows {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
 }
 
-func (r *transactionRepository) Update(userID, id int, req domain.TransactionRequest) error {
-	result, err := r.db.Exec(`
+func (r *transactionRepository) Create(userID int, req domain.TransactionRequest) (*domain.TransactionResponse, error) {
+	return scanTransaction(r.db.QueryRow(
+		`INSERT INTO transactions (amount, category, type, date, description, user_id, is_recurring, recurrence_interval)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''))
+		 `+transactionReturning,
+		req.Amount, req.Category, req.Type, req.Date, req.Description, userID,
+		req.IsRecurring, req.RecurrenceInterval,
+	))
+}
+
+func (r *transactionRepository) Update(userID, id int, req domain.TransactionRequest) (*domain.TransactionResponse, error) {
+	return scanTransaction(r.db.QueryRow(`
 		UPDATE transactions
 		SET amount = $1, category = $2, type = $3, date = $4, description = $5,
 		    updated_at = NOW()
 		WHERE id = $6 AND user_id = $7 AND deleted_at IS NULL
-	`, req.Amount, req.Category, req.Type, req.Date, req.Description, id, userID)
-	if err != nil {
-		return err
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return domain.ErrNotFound
-	}
-	return nil
+		`+transactionReturning,
+		req.Amount, req.Category, req.Type, req.Date, req.Description, id, userID,
+	))
 }
 
 func (r *transactionRepository) Delete(userID, id int) error {

@@ -18,8 +18,8 @@ func (h *DashboardHandler) Get(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	data, err := h.uc.Get(userID)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": data})
+	ok(c, data)
 }

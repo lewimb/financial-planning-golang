@@ -62,35 +62,38 @@ func (uc *GoalUseCase) GetOverview(userID int) (*domain.GoalOverviewResponse, er
 	}, nil
 }
 
-func (uc *GoalUseCase) Create(userID int, req domain.CreateGoalRequest) error {
+func (uc *GoalUseCase) Create(userID int, req domain.CreateGoalRequest) (*domain.GoalResponse, error) {
 	if req.TargetAmount <= 0 {
-		return errors.New("target amount must be greater than 0")
+		return nil, invalidInput("target amount must be greater than 0")
 	}
 	if req.Deadline.Before(time.Now()) {
-		return errors.New("deadline must be in the future")
+		return nil, invalidInput("deadline must be in the future")
 	}
 	if req.Name == "" {
-		return errors.New("name is required")
+		return nil, invalidInput("name is required")
 	}
-	if err := uc.repo.Create(userID, req); err != nil {
-		log.Printf("goal: Create userID=%d name=%s: %v", userID, req.Name, err)
-		return err
+	id, err := uc.repo.Create(userID, req)
+	if err != nil {
+		if !errors.Is(err, domain.ErrConflict) {
+			log.Printf("goal: Create userID=%d name=%s: %v", userID, req.Name, err)
+		}
+		return nil, err
 	}
-	return nil
+	return uc.repo.GetByID(id, userID)
 }
 
-func (uc *GoalUseCase) Update(id, userID int, req domain.CreateGoalRequest) error {
+func (uc *GoalUseCase) Update(id, userID int, req domain.CreateGoalRequest) (*domain.GoalResponse, error) {
 	if req.TargetAmount <= 0 {
-		return errors.New("target amount must be greater than 0")
+		return nil, invalidInput("target amount must be greater than 0")
 	}
 	if req.Name == "" {
-		return errors.New("name is required")
+		return nil, invalidInput("name is required")
 	}
 	if err := uc.repo.Update(id, userID, req); err != nil {
 		log.Printf("goal: Update id=%d userID=%d: %v", id, userID, err)
-		return err
+		return nil, err
 	}
-	return nil
+	return uc.repo.GetByID(id, userID)
 }
 
 func (uc *GoalUseCase) Delete(id, userID int) error {
@@ -101,36 +104,36 @@ func (uc *GoalUseCase) Delete(id, userID int) error {
 	return nil
 }
 
-func (uc *GoalUseCase) Contribute(id, userID, amount int) error {
+func (uc *GoalUseCase) Contribute(id, userID, amount int) (*domain.GoalResponse, error) {
 	if amount <= 0 {
-		return errors.New("contribution must be greater than 0")
+		return nil, invalidInput("contribution must be greater than 0")
 	}
 	goal, err := uc.repo.GetByID(id, userID)
 	if err != nil {
 		log.Printf("goal: Contribute GetByID id=%d userID=%d: %v", id, userID, err)
-		return err
+		return nil, err
 	}
 	totalCommitted, err := uc.repo.GetSavingsTotal(userID)
 	if err != nil {
 		log.Printf("goal: Contribute GetSavingsTotal userID=%d: %v", userID, err)
-		return err
+		return nil, err
 	}
 	committedElsewhere := totalCommitted - float64(goal.CurrentAmount)
 	net, err := uc.txRepo.GetNetSavings(userID)
 	if err != nil {
 		log.Printf("goal: Contribute GetNetSavings userID=%d: %v", userID, err)
-		return err
+		return nil, err
 	}
 	available := net - committedElsewhere
 	if available <= 0 {
-		return errors.New("cannot add contributions: no net savings")
+		return nil, invalidInput("cannot add contributions: no net savings")
 	}
 	if float64(amount) > available {
-		return errors.New("contribution exceeds available savings")
+		return nil, invalidInput("contribution exceeds available savings")
 	}
 	if err := uc.repo.Contribute(id, userID, amount); err != nil {
 		log.Printf("goal: Contribute id=%d userID=%d amount=%d: %v", id, userID, amount, err)
-		return err
+		return nil, err
 	}
-	return nil
+	return uc.repo.GetByID(id, userID)
 }

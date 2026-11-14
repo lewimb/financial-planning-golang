@@ -23,22 +23,17 @@ func (h *FinancialProfileHandler) Upsert(c *gin.Context) {
 
 	var req domain.UpsertFinancialProfileRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		fail(c, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
 	profile, err := h.uc.Upsert(userID, req)
 	if err != nil {
-		if errors.Is(err, domain.ErrInvalidInput) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		// validation errors from use case are user-facing
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "profile saved", "data": profile})
+	done(c, profile, "Profile saved")
 }
 
 func (h *FinancialProfileHandler) Get(c *gin.Context) {
@@ -47,12 +42,12 @@ func (h *FinancialProfileHandler) Get(c *gin.Context) {
 	profile, err := h.uc.Get(userID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "profile not found"})
+			fail(c, http.StatusNotFound, "profile not found")
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		internalError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"data": profile})
+	ok(c, profile)
 }

@@ -85,6 +85,7 @@ func (f *fakePlanRepo) Activate(planID int, expectedUpdatedAt time.Time, apply b
 	f.activatedPlanID = planID
 	f.activateApply = apply
 	f.activateExpected = expectedUpdatedAt
+	f.plan.Status = "ACTIVE"
 	return nil
 }
 
@@ -165,7 +166,7 @@ func TestActivateRejectsPositiveRemainder(t *testing.T) {
 	}
 	uc := newUC(planRepo, &fakeTxRepo{income: 0}, &fakeProfileRepo{})
 
-	err := uc.Activate(7, 1)
+	_, err := uc.Activate(7, 1)
 
 	if !errors.Is(err, ErrUnbalanced) {
 		t.Fatalf("want ErrUnbalanced, got %v", err)
@@ -184,7 +185,7 @@ func TestActivateRejectsOverAllocation(t *testing.T) {
 	}
 	uc := newUC(planRepo, &fakeTxRepo{income: 0}, &fakeProfileRepo{})
 
-	err := uc.Activate(7, 1)
+	_, err := uc.Activate(7, 1)
 
 	if !errors.Is(err, ErrOverAllocated) {
 		t.Fatalf("want ErrOverAllocated, got %v", err)
@@ -198,8 +199,12 @@ func TestActivateSucceedsWhenBalancedAndSyncsBudgets(t *testing.T) {
 	planRepo := &fakePlanRepo{plan: activePlan(8_000_000), items: balancedItems()}
 	uc := newUC(planRepo, &fakeTxRepo{income: 0}, &fakeProfileRepo{})
 
-	if err := uc.Activate(7, 1); err != nil {
+	got, err := uc.Activate(7, 1)
+	if err != nil {
 		t.Fatalf("want nil, got %v", err)
+	}
+	if got.Status != "ACTIVE" {
+		t.Errorf("returned Status = %q, want ACTIVE (the plan as stored after activation)", got.Status)
 	}
 	if !planRepo.activated {
 		t.Fatal("plan should be activated")
@@ -240,7 +245,7 @@ func TestActivateWritesBudgetsOnlyForCurrentMonth(t *testing.T) {
 			planRepo := &fakePlanRepo{plan: plan, items: balancedItems()}
 			uc := newUC(planRepo, &fakeTxRepo{}, &fakeProfileRepo{})
 
-			if err := uc.Activate(7, 1); err != nil {
+			if _, err := uc.Activate(7, 1); err != nil {
 				t.Fatalf("Activate: %v", err)
 			}
 			if !planRepo.activated {
@@ -261,7 +266,7 @@ func TestActivatePassesConflictThrough(t *testing.T) {
 	}
 	uc := newUC(planRepo, &fakeTxRepo{}, &fakeProfileRepo{})
 
-	if err := uc.Activate(7, 1); !errors.Is(err, domain.ErrConflict) {
+	if _, err := uc.Activate(7, 1); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("want ErrConflict, got %v", err)
 	}
 }
@@ -274,7 +279,7 @@ func TestActivateRejectsAmountAboveBudgetLimit(t *testing.T) {
 	}
 	uc := newUC(planRepo, &fakeTxRepo{}, &fakeProfileRepo{})
 
-	if err := uc.Activate(7, 1); !errors.Is(err, domain.ErrInvalidInput) {
+	if _, err := uc.Activate(7, 1); !errors.Is(err, domain.ErrInvalidInput) {
 		t.Fatalf("want ErrInvalidInput, got %v", err)
 	}
 	if planRepo.activated {
@@ -291,7 +296,7 @@ func TestIncomeLookupFailureIsAnError(t *testing.T) {
 	uc := newUC(planRepo, &fakeTxRepo{incomeErr: dbDown}, &fakeProfileRepo{})
 
 	// Treating the failure as zero extra income would make this look balanced.
-	if err := uc.Activate(7, 1); !errors.Is(err, dbDown) {
+	if _, err := uc.Activate(7, 1); !errors.Is(err, dbDown) {
 		t.Fatalf("Activate: want income error, got %v", err)
 	}
 	if planRepo.activated {
@@ -416,7 +421,7 @@ func TestActivateCountsExtraIncomeAsUnallocated(t *testing.T) {
 	}
 	uc := newUC(planRepo, &fakeTxRepo{income: 10_000_000}, &fakeProfileRepo{})
 
-	if err := uc.Activate(7, 1); !errors.Is(err, ErrUnbalanced) {
+	if _, err := uc.Activate(7, 1); !errors.Is(err, ErrUnbalanced) {
 		t.Fatalf("want ErrUnbalanced, got %v", err)
 	}
 }
@@ -455,7 +460,7 @@ func TestActivateRejectsPlanOwnedByAnotherUser(t *testing.T) {
 	planRepo := &fakePlanRepo{getByIDErr: domain.ErrNotFound}
 	uc := newUC(planRepo, &fakeTxRepo{}, &fakeProfileRepo{})
 
-	if err := uc.Activate(999, 1); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := uc.Activate(999, 1); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 }

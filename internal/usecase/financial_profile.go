@@ -1,7 +1,6 @@
 package usecase
 
 import (
-	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -62,26 +61,26 @@ func BuildFinancialProfileContext(p *domain.FinancialProfileResponse) string {
 
 func validateProfileRequest(req domain.UpsertFinancialProfileRequest) error {
 	if req.MonthlyIncome < 0 {
-		return errors.New("monthly_income must be >= 0")
+		return invalidInput("monthly_income must be >= 0")
 	}
 	if req.FixedExpenses < 0 {
-		return errors.New("fixed_expenses must be >= 0")
+		return invalidInput("fixed_expenses must be >= 0")
 	}
 	if req.CurrentSavings < 0 {
-		return errors.New("current_savings must be >= 0")
+		return invalidInput("current_savings must be >= 0")
 	}
 	if req.Debt < 0 {
-		return errors.New("debt must be >= 0")
+		return invalidInput("debt must be >= 0")
 	}
 	if strings.TrimSpace(req.EmploymentStatus) == "" {
-		return errors.New("employment_status is required")
+		return invalidInput("employment_status is required")
 	}
 	if len(req.FinancialGoals) == 0 {
-		return errors.New("financial_goals cannot be empty")
+		return invalidInput("financial_goals cannot be empty")
 	}
 	for _, g := range req.FinancialGoals {
 		if strings.TrimSpace(g) == "" {
-			return errors.New("financial_goals cannot contain blank entries")
+			return invalidInput("financial_goals cannot contain blank entries")
 		}
 	}
 	return nil

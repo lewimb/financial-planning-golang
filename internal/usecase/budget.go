@@ -23,10 +23,10 @@ func (uc *BudgetUseCase) GetBudgets(userID int, category, month, year string) ([
 	return budgets, err
 }
 
-func (uc *BudgetUseCase) GetByID(id int) (*domain.BudgetResponse, error) {
-	b, err := uc.repo.GetByID(id)
-	if err != nil {
-		log.Printf("budget: GetByID id=%d: %v", id, err)
+func (uc *BudgetUseCase) GetByID(userID, id int) (*domain.Budget, error) {
+	b, err := uc.repo.GetByID(userID, id)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		log.Printf("budget: GetByID userID=%d id=%d: %v", userID, id, err)
 	}
 	return b, err
 }
@@ -39,15 +39,15 @@ func (uc *BudgetUseCase) GetUsage(userID, month, year int) ([]domain.BudgetUsage
 	return usage, err
 }
 
-func (uc *BudgetUseCase) Create(userID int, req domain.CreateBudgetRequest) error {
+func (uc *BudgetUseCase) Create(userID int, req domain.CreateBudgetRequest) (*domain.Budget, error) {
 	if req.Category == "" {
-		return errors.New("category is required")
+		return nil, invalidInput("category is required")
 	}
 	if req.Period != "MONTHLY" && req.Period != "YEARLY" {
-		return errors.New("invalid period")
+		return nil, invalidInput("invalid period")
 	}
 	if req.LimitAmount <= 0 {
-		return errors.New("limit must be greater than 0")
+		return nil, invalidInput("limit must be greater than 0")
 	}
 	if req.Period == "MONTHLY" {
 		// Monthly budgets recur every month — no fixed month/year is stored,
@@ -58,20 +58,23 @@ func (uc *BudgetUseCase) Create(userID int, req domain.CreateBudgetRequest) erro
 		// Yearly budgets are scoped to one calendar year.
 		req.Month = nil
 		if req.Year == nil || *req.Year == 0 {
-			return errors.New("year is required for yearly budget")
+			return nil, invalidInput("year is required for yearly budget")
 		}
 	}
 	if req.AlertThreshold == 0 {
 		req.AlertThreshold = 80
 	}
-	if err := uc.repo.Create(userID, req); err != nil {
-		log.Printf("budget: Create userID=%d category=%s: %v", userID, req.Category, err)
-		return err
+	b, err := uc.repo.Create(userID, req)
+	if err != nil {
+		if !errors.Is(err, domain.ErrConflict) {
+			log.Printf("budget: Create userID=%d category=%s: %v", userID, req.Category, err)
+		}
+		return nil, err
 	}
-	return nil
+	return b, nil
 }
 
-func (uc *BudgetUseCase) Update(userID, id, limitAmount, alertThreshold int, category string) (*domain.UpdateBudgetResponse, error) {
+func (uc *BudgetUseCase) Update(userID, id, limitAmount, alertThreshold int, category string) (*domain.Budget, error) {
 	resp, err := uc.repo.Update(userID, id, limitAmount, alertThreshold, category)
 	if err != nil {
 		log.Printf("budget: Update userID=%d id=%d: %v", userID, id, err)

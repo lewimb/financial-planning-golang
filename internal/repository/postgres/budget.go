@@ -58,16 +58,25 @@ func (r *budgetRepository) GetAll(userID int, category, month, year string) ([]d
 	return result, rows.Err()
 }
 
-func (r *budgetRepository) GetByID(id int) (*domain.BudgetResponse, error) {
-	var b domain.BudgetResponse
-	err := r.db.QueryRow(`
-		SELECT id,user_id,category,period,month,year,limit_amount,alert_threshold,created_at
-		FROM budgets WHERE id = $1
-	`, id).Scan(&b.ID, &b.UserID, &b.Category, &b.Period, &b.Month, &b.Year, &b.LimitAmount, &b.AlertThreshold, &b.CreatedAt)
+const budgetColumns = `id, user_id, category, period, month, year, limit_amount, alert_threshold, created_at`
+
+func scanBudget(row *sql.Row) (*domain.Budget, error) {
+	var b domain.Budget
+	err := row.Scan(&b.ID, &b.UserID, &b.Category, &b.Period, &b.Month, &b.Year, &b.LimitAmount, &b.AlertThreshold, &b.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, domain.ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
 	return &b, nil
+}
+
+func (r *budgetRepository) GetByID(userID, id int) (*domain.Budget, error) {
+	return scanBudget(r.db.QueryRow(`
+		SELECT `+budgetColumns+`
+		FROM budgets WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+	`, id, userID))
 }
 
 func (r *budgetRepository) GetUsage(userID, month, year int) ([]domain.BudgetUsage, error) {
@@ -110,7 +119,7 @@ func (r *budgetRepository) GetUsage(userID, month, year int) ([]domain.BudgetUsa
 	}
 	defer rows.Close()
 
-	var results []domain.BudgetUsage
+	results := []domain.BudgetUsage{}
 	for rows.Next() {
 		var b domain.BudgetUsage
 		var prevUsed int64
@@ -143,7 +152,7 @@ func (r *budgetRepository) GetUsage(userID, month, year int) ([]domain.BudgetUsa
 	return results, rows.Err()
 }
 
-func (r *budgetRepository) Create(userID int, req domain.CreateBudgetRequest) error {
+func (r *budgetRepository) Create(userID int, req domain.CreateBudgetRequest) (*domain.Budget, error) {
 	var exists bool
 	var err error
 	if req.Period == "MONTHLY" {
@@ -162,34 +171,29 @@ func (r *budgetRepository) Create(userID int, req domain.CreateBudgetRequest) er
 		`, userID, req.Category, req.Year).Scan(&exists)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if exists {
-		return domain.ErrConflict
+		return nil, domain.ErrConflict
 	}
-	_, err = r.db.Exec(`
+	return scanBudget(r.db.QueryRow(`
 		INSERT INTO budgets (user_id, category, period, month, year, limit_amount, alert_threshold)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, userID, req.Category, req.Period, req.Month, req.Year, req.LimitAmount, req.AlertThreshold)
-	return err
+		RETURNING `+budgetColumns+`
+	`, userID, req.Category, req.Period, req.Month, req.Year, req.LimitAmount, req.AlertThreshold))
 }
 
-func (r *budgetRepository) Update(userID, id, limitAmount, alertThreshold int, category string) (*domain.UpdateBudgetResponse, error) {
-	var b domain.UpdateBudgetResponse
-	err := r.db.QueryRow(`
+// Update uses NULLIF so a zero or empty field means "leave unchanged".
+func (r *budgetRepository) Update(userID, id, limitAmount, alertThreshold int, category string) (*domain.Budget, error) {
+	return scanBudget(r.db.QueryRow(`
 		UPDATE budgets
 		SET limit_amount = COALESCE(NULLIF($1, 0), limit_amount),
 		    alert_threshold = COALESCE(NULLIF($2, 0), alert_threshold),
 		    category = COALESCE(NULLIF($3, ''), category),
 		    updated_at = NOW()
-		WHERE user_id = $4 AND id = $5
-		RETURNING id, user_id, category, period, month, year, limit_amount, alert_threshold
-	`, limitAmount, alertThreshold, category, userID, id).
-		Scan(&b.ID, &b.UserID, &b.Category, &b.Period, &b.Month, &b.Year, &b.LimitAmount, &b.AlertThreshold)
-	if err != nil {
-		return nil, domain.ErrNotFound
-	}
-	return &b, nil
+		WHERE user_id = $4 AND id = $5 AND deleted_at IS NULL
+		RETURNING `+budgetColumns+`
+	`, limitAmount, alertThreshold, category, userID, id))
 }
 
 func (r *budgetRepository) Delete(userID, id int) error {

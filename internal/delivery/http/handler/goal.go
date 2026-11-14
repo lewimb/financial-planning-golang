@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"errors"
 	"strconv"
 
 	"github.com/financial-planning/internal/domain"
@@ -23,130 +22,112 @@ func (h *GoalHandler) GetAll(c *gin.Context) {
 	active := c.DefaultQuery("active", "false")
 	goals, err := h.uc.GetGoals(userID, active == "true")
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": goals})
+	ok(c, goals)
 }
 
 func (h *GoalHandler) GetByID(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		c.JSON(400, gin.H{"error": "Invalid goal ID"})
+		fail(c, 400, "Invalid goal ID")
 		return
 	}
 	goal, err := h.uc.GetByID(id, userID)
 	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			c.JSON(404, gin.H{"error": err.Error()})
-			return
-		}
-		c.JSON(400, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": goal})
+	ok(c, goal)
 }
 
 func (h *GoalHandler) GetOverview(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	overview, err := h.uc.GetOverview(userID)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"message": "success", "data": overview})
+	ok(c, overview)
 }
 
+// GetMilestones returns the upcoming goals that GetOverview already loads.
 func (h *GoalHandler) GetMilestones(c *gin.Context) {
 	userID := utils.ClaimId(c)
-	// Milestones are included in GetOverview; expose them directly from the repo via use case
-	// Use GetOverview and return Goals field as milestones
 	overview, err := h.uc.GetOverview(userID)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": overview.Goals})
+	ok(c, overview.Goals)
 }
 
 func (h *GoalHandler) Create(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	var req domain.CreateGoalRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(400, gin.H{"error": "Invalid input: " + err.Error()})
+		fail(c, 400, "Invalid input: "+err.Error())
 		return
 	}
-	if err := h.uc.Create(userID, req); err != nil {
-		if errors.Is(err, domain.ErrConflict) {
-			c.JSON(409, gin.H{"error": err.Error()})
-			return
-		}
-		c.JSON(400, gin.H{"error": err.Error()})
+	goal, err := h.uc.Create(userID, req)
+	if err != nil {
+		respondError(c, err)
 		return
 	}
-	c.JSON(201, gin.H{"message": "Goal created successfully"})
+	created(c, goal, "Goal created successfully")
 }
 
 func (h *GoalHandler) Update(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		c.JSON(400, gin.H{"error": "Invalid goal id"})
+		fail(c, 400, "Invalid goal ID")
 		return
 	}
 	var req domain.CreateGoalRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
+		fail(c, 400, "Invalid input: "+err.Error())
 		return
 	}
-	if err := h.uc.Update(id, userID, req); err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			c.JSON(404, gin.H{"error": err.Error()})
-			return
-		}
-		c.JSON(400, gin.H{"error": err.Error()})
+	goal, err := h.uc.Update(id, userID, req)
+	if err != nil {
+		respondError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"message": "Goal updated successfully"})
+	done(c, goal, "Goal updated successfully")
 }
 
 func (h *GoalHandler) Delete(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		c.JSON(400, gin.H{"error": "Invalid goal ID"})
+		fail(c, 400, "Invalid goal ID")
 		return
 	}
 	if err := h.uc.Delete(id, userID); err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			c.JSON(404, gin.H{"error": err.Error()})
-			return
-		}
-		c.JSON(400, gin.H{"error": err.Error()})
+		respondError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"message": "Goal deleted successfully"})
+	done(c, nil, "Goal deleted successfully")
 }
 
 func (h *GoalHandler) Contribute(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	var req domain.GoalContributionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
+		fail(c, 400, "Invalid input: "+err.Error())
 		return
 	}
 	if req.GoalId <= 0 {
-		c.JSON(400, gin.H{"error": "Invalid goal ID"})
+		fail(c, 400, "Invalid goal ID")
 		return
 	}
-	if err := h.uc.Contribute(req.GoalId, userID, req.Contribution); err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			c.JSON(404, gin.H{"error": err.Error()})
-			return
-		}
-		c.JSON(400, gin.H{"error": err.Error()})
+	goal, err := h.uc.Contribute(req.GoalId, userID, req.Contribution)
+	if err != nil {
+		respondError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"message": "Contribution successful"})
+	done(c, goal, "Contribution successful")
 }

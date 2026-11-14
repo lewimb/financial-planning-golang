@@ -18,13 +18,6 @@ func NewBudgetPlanHandler(uc *usecase.BudgetPlanUseCase) *BudgetPlanHandler {
 	return &BudgetPlanHandler{uc: uc}
 }
 
-// serverError hides the cause from the client. Use case errors at this point
-// are database or network faults whose text (SQL, driver messages) is not
-// for end users; the use case has already logged them.
-func serverError(c *gin.Context) {
-	c.JSON(500, gin.H{"error": "terjadi kesalahan pada server, coba lagi nanti"})
-}
-
 type createBudgetPlanRequest struct {
 	Year  int `json:"year"`
 	Month int `json:"month"`
@@ -38,36 +31,36 @@ func (h *BudgetPlanHandler) Get(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	year, err := strconv.Atoi(c.Param("year"))
 	if err != nil {
-		c.JSON(400, gin.H{"error": "tahun tidak valid"})
+		fail(c, 400, "tahun tidak valid")
 		return
 	}
 	month, err := strconv.Atoi(c.Param("month"))
 	if err != nil || month < 1 || month > 12 {
-		c.JSON(400, gin.H{"error": "bulan tidak valid"})
+		fail(c, 400, "bulan tidak valid")
 		return
 	}
 
 	plan, err := h.uc.Get(userID, year, month)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			c.JSON(404, gin.H{"error": "rencana belum dibuat"})
+			fail(c, 404, "rencana belum dibuat")
 			return
 		}
-		serverError(c)
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": plan})
+	ok(c, plan)
 }
 
 func (h *BudgetPlanHandler) Create(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	var req createBudgetPlanRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(400, gin.H{"error": "permintaan tidak valid"})
+		fail(c, 400, "permintaan tidak valid")
 		return
 	}
 	if req.Month < 1 || req.Month > 12 || req.Year < 2000 {
-		c.JSON(400, gin.H{"error": "bulan atau tahun tidak valid"})
+		fail(c, 400, "bulan atau tahun tidak valid")
 		return
 	}
 
@@ -75,27 +68,27 @@ func (h *BudgetPlanHandler) Create(c *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, usecase.ErrProfileIncomplete):
-			c.JSON(400, gin.H{"error": "Lengkapi profil keuangan (pemasukan bulanan) terlebih dahulu."})
+			fail(c, 400, "Lengkapi profil keuangan (pemasukan bulanan) terlebih dahulu.")
 		case errors.Is(err, domain.ErrConflict):
-			c.JSON(409, gin.H{"error": "rencana untuk bulan ini sudah ada"})
+			fail(c, 409, "rencana untuk bulan ini sudah ada")
 		default:
-			serverError(c)
+			internalError(c, err)
 		}
 		return
 	}
-	c.JSON(201, gin.H{"data": plan})
+	created(c, plan, "Rencana berhasil dibuat")
 }
 
 func (h *BudgetPlanHandler) ReplaceItems(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		c.JSON(400, gin.H{"error": "id rencana tidak valid"})
+		fail(c, 400, "id rencana tidak valid")
 		return
 	}
 	var req replaceItemsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(400, gin.H{"error": "permintaan tidak valid"})
+		fail(c, 400, "permintaan tidak valid")
 		return
 	}
 
@@ -103,51 +96,52 @@ func (h *BudgetPlanHandler) ReplaceItems(c *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
-			c.JSON(404, gin.H{"error": "rencana tidak ditemukan"})
+			fail(c, 404, "rencana tidak ditemukan")
 		case errors.Is(err, domain.ErrInvalidInput):
 			// Validation errors carry a user-facing message.
-			c.JSON(400, gin.H{"error": err.Error()})
+			fail(c, 400, err.Error())
 		default:
-			serverError(c)
+			internalError(c, err)
 		}
 		return
 	}
-	c.JSON(200, gin.H{"data": plan})
+	done(c, plan, "Alokasi berhasil disimpan")
 }
 
 func (h *BudgetPlanHandler) Activate(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		c.JSON(400, gin.H{"error": "id rencana tidak valid"})
+		fail(c, 400, "id rencana tidak valid")
 		return
 	}
 
-	if err := h.uc.Activate(userID, id); err != nil {
+	plan, err := h.uc.Activate(userID, id)
+	if err != nil {
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
-			c.JSON(404, gin.H{"error": "rencana tidak ditemukan"})
+			fail(c, 404, "rencana tidak ditemukan")
 		case errors.Is(err, usecase.ErrUnbalanced):
-			c.JSON(400, gin.H{"error": "Masih ada dana yang belum dialokasikan."})
+			fail(c, 400, "Masih ada dana yang belum dialokasikan.")
 		case errors.Is(err, usecase.ErrOverAllocated):
-			c.JSON(400, gin.H{"error": "Alokasi melebihi dana yang tersedia."})
+			fail(c, 400, "Alokasi melebihi dana yang tersedia.")
 		case errors.Is(err, domain.ErrInvalidInput):
-			c.JSON(400, gin.H{"error": err.Error()})
+			fail(c, 400, err.Error())
 		case errors.Is(err, domain.ErrConflict):
-			c.JSON(409, gin.H{"error": "Rencana baru saja diubah. Muat ulang lalu simpan kembali."})
+			fail(c, 409, "Rencana baru saja diubah. Muat ulang lalu simpan kembali.")
 		default:
-			serverError(c)
+			internalError(c, err)
 		}
 		return
 	}
-	c.JSON(200, gin.H{"message": "rencana berhasil disimpan"})
+	done(c, plan, "Rencana berhasil disimpan")
 }
 
 func (h *BudgetPlanHandler) Suggest(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		c.JSON(400, gin.H{"error": "id rencana tidak valid"})
+		fail(c, 400, "id rencana tidak valid")
 		return
 	}
 
@@ -155,13 +149,13 @@ func (h *BudgetPlanHandler) Suggest(c *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
-			c.JSON(404, gin.H{"error": "rencana tidak ditemukan"})
+			fail(c, 404, "rencana tidak ditemukan")
 		case errors.Is(err, usecase.ErrMLUnavailable):
-			c.JSON(503, gin.H{"error": "Usulan AI sedang tidak tersedia. Alokasi manual tetap bisa dipakai."})
+			failWithReason(c, 503, "Usulan AI sedang tidak tersedia. Alokasi manual tetap bisa dipakai.", "unavailable")
 		default:
-			serverError(c)
+			internalError(c, err)
 		}
 		return
 	}
-	c.JSON(200, gin.H{"data": result})
+	ok(c, result)
 }

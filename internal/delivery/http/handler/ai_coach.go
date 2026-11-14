@@ -30,21 +30,21 @@ func (h *AICoachHandler) GetContext(c *gin.Context) {
 	health, err := h.insightsUC.GetFinancialHealth(userID)
 	if err != nil {
 		log.Printf("ai_coach: GetFinancialHealth userID=%d: %v", userID, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		fail(c, http.StatusInternalServerError, "internal server error")
 		return
 	}
 
 	insights, err := h.insightsUC.GetInsights(userID, month, year)
 	if err != nil {
 		log.Printf("ai_coach: GetInsights userID=%d: %v", userID, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		fail(c, http.StatusInternalServerError, "internal server error")
 		return
 	}
 
 	recommendations, err := h.insightsUC.GetRecommendations(userID)
 	if err != nil {
 		log.Printf("ai_coach: GetRecommendations userID=%d: %v", userID, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		fail(c, http.StatusInternalServerError, "internal server error")
 		return
 	}
 
@@ -53,7 +53,7 @@ func (h *AICoachHandler) GetContext(c *gin.Context) {
 		chatContext = usecase.BuildFinancialProfileContext(profile)
 	}
 
-	c.JSON(http.StatusOK, gin.H{
+	ok(c, gin.H{
 		"health":          health,
 		"insights":        insights,
 		"recommendations": recommendations,

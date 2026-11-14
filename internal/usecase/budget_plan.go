@@ -33,18 +33,6 @@ const maxPlanItemAmount = math.MaxInt32
 // counts characters, not bytes.
 const maxCategoryLen = 50
 
-// planInputError is a rejected item set. Error() is the user-facing message;
-// it unwraps to domain.ErrInvalidInput so handlers can map it to 400 without
-// mistaking server faults for client mistakes.
-type planInputError struct{ msg string }
-
-func (e *planInputError) Error() string { return e.msg }
-func (e *planInputError) Unwrap() error { return domain.ErrInvalidInput }
-
-func invalidInput(format string, args ...any) error {
-	return &planInputError{msg: fmt.Sprintf(format, args...)}
-}
-
 type BudgetPlanUseCase struct {
 	planRepo    domain.BudgetPlanRepository
 	txRepo      domain.TransactionRepository
@@ -235,27 +223,27 @@ func (uc *BudgetPlanUseCase) ReplaceItems(userID, planID int, items []domain.Bud
 // plan for a later month stays ACTIVE but unapplied until ApplyDuePlans runs
 // in that month; a past month's plan never touches budgets, because doing so
 // would overwrite the limits the current month is being measured against.
-func (uc *BudgetPlanUseCase) Activate(userID, planID int) error {
+func (uc *BudgetPlanUseCase) Activate(userID, planID int) (*domain.BudgetPlanResponse, error) {
 	plan, err := uc.planRepo.GetByID(userID, planID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	resp, err := uc.buildResponse(plan)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if resp.Unallocated > 0 {
-		return fmt.Errorf("%w: %d", ErrUnbalanced, resp.Unallocated)
+		return nil, fmt.Errorf("%w: %d", ErrUnbalanced, resp.Unallocated)
 	}
 	if resp.Unallocated < 0 {
-		return fmt.Errorf("%w: %d", ErrOverAllocated, -resp.Unallocated)
+		return nil, fmt.Errorf("%w: %d", ErrOverAllocated, -resp.Unallocated)
 	}
 	// Items saved before the amount cap existed could still exceed it.
 	for _, it := range resp.Items {
 		if it.Amount > maxPlanItemAmount {
-			return invalidInput("nominal alokasi %q melebihi batas Rp %d", it.Category, maxPlanItemAmount)
+			return nil, invalidInput("nominal alokasi %q melebihi batas Rp %d", it.Category, maxPlanItemAmount)
 		}
 	}
 
@@ -266,9 +254,15 @@ func (uc *BudgetPlanUseCase) Activate(userID, planID int) error {
 		if !errors.Is(err, domain.ErrConflict) {
 			log.Printf("budget_plan: Activate planID=%d: %v", plan.ID, err)
 		}
-		return err
+		return nil, err
 	}
-	return nil
+
+	// Re-read: status, applied_at and updated_at all changed.
+	plan, err = uc.planRepo.GetByID(userID, planID)
+	if err != nil {
+		return nil, err
+	}
+	return uc.buildResponse(plan)
 }
 
 // ApplyDuePlans writes every ACTIVE plan for the current month that has not

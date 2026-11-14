@@ -42,6 +42,7 @@ type UserRepository interface {
 	GetAll() ([]UserResponse, error)
 	FindByEmail(email string) (*User, error)
 	GetByID(id int) (*UserResponse, error)
-	Create(email, hashedPassword, name string) error
+	// Create returns the new user id, or ErrConflict for a taken email.
+	Create(email, hashedPassword, name string) (int, error)
 	UpdateProfile(userID int, req UpdateProfileRequest) (*UserProfileResponse, error)
 }

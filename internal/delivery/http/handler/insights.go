@@ -21,10 +21,10 @@ func (h *InsightsHandler) GetFinancialHealth(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	data, err := h.uc.GetFinancialHealth(userID)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, data)
+	ok(c, data)
 }
 
 func (h *InsightsHandler) GetInsights(c *gin.Context) {
@@ -40,18 +40,18 @@ func (h *InsightsHandler) GetInsights(c *gin.Context) {
 	}
 	data, err := h.uc.GetInsights(userID, month, year)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, data)
+	ok(c, data)
 }
 
 func (h *InsightsHandler) GetRecommendations(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	data, err := h.uc.GetRecommendations(userID)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		internalError(c, err)
 		return
 	}
-	c.JSON(200, data)
+	ok(c, data)
 }
