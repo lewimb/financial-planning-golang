@@ -27,6 +27,8 @@ func respondMLError(c *gin.Context, err error) {
 		failWithReason(c, http.StatusServiceUnavailable, "ML service unavailable", "unavailable")
 	case errors.Is(err, domain.ErrNotFound):
 		fail(c, http.StatusNotFound, "forecast job not found")
+	case errors.Is(err, domain.ErrInvalidInput):
+		fail(c, http.StatusBadRequest, err.Error())
 	default:
 		internalError(c, err)
 	}

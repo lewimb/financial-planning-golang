@@ -3,9 +3,9 @@ package ml
 // Transaction is the payload format required by the ML service.
 // JSON tags must match the ML service OpenAPI schema exactly.
 type Transaction struct {
-	Date     string  `json:"date"`     // YYYY-MM-DD
+	Date     string  `json:"date"` // YYYY-MM-DD
 	Amount   float64 `json:"amount"`
-	Type     string  `json:"type"`     // "INCOME" | "EXPENSE"
+	Type     string  `json:"type"` // "INCOME" | "EXPENSE"
 	Category string  `json:"category"`
 }
 
@@ -41,6 +41,11 @@ type ForecastResponse struct {
 	Confidence               float64          `json:"confidence"` // 0–1 Prophet uncertainty score
 	Trend                    string           `json:"trend"`      // "increasing" | "decreasing" | "stable"
 	DailyForecast            []ForecastRecord `json:"daily_forecast"`
+	// InsufficientData is true when there was too little history for
+	// Prophet (under 14 days from the first spending to as_of, or under 5
+	// spending days): the figures are then a rough daily-average projection
+	// and should not be shown as a forecast.
+	InsufficientData bool `json:"insufficient_data"`
 }
 
 // InsightItem is a single insight from the ML service.
@@ -77,7 +82,8 @@ type ZBBItem struct {
 }
 
 // ZBBSuggestResponse mirrors the /zbb/suggest response.
-// Method is HISTORICAL_PROPHET | COLD_START_503020 | INCOME_BELOW_NEEDS.
+// Method is HISTORICAL_PROPHET | CURRENT_MONTH_TO_DATE | STALE_HISTORY |
+// COLD_START_503020 | INCOME_BELOW_NEEDS.
 type ZBBSuggestResponse struct {
 	Items  []ZBBItem `json:"items"`
 	Total  int64     `json:"total"`
@@ -86,8 +92,8 @@ type ZBBSuggestResponse struct {
 
 // ForecastStatusResponse mirrors GET /forecast/status/{job_id} on the ML service.
 type ForecastStatusResponse struct {
-	JobID  string           `json:"job_id"`
-	Status string           `json:"status"` // "pending" | "running" | "complete" | "failed"
+	JobID  string            `json:"job_id"`
+	Status string            `json:"status"` // "pending" | "running" | "complete" | "failed"
 	Result *ForecastResponse `json:"result"`
-	Error  *string          `json:"error"`
+	Error  *string           `json:"error"`
 }

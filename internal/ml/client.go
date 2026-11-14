@@ -133,7 +133,7 @@ func (c *Client) ZBBSuggest(ctx context.Context, req ZBBSuggestRequest) (*ZBBSug
 
 // ForecastStart calls POST /forecast/start and returns a job ID immediately (202 Accepted).
 // The ML service runs the forecast asynchronously; poll ForecastStatus for the result.
-func (c *Client) ForecastStart(transactions []Transaction, periods int) (*ForecastJobResponse, error) {
+func (c *Client) ForecastStart(transactions []Transaction, periods int, asOf time.Time) (*ForecastJobResponse, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), forecastStartTimeout)
 	defer cancel()
 
@@ -149,7 +149,9 @@ func (c *Client) ForecastStart(transactions []Transaction, periods int) (*Foreca
 		return nil, fmt.Errorf("ml: marshal body: %w", err)
 	}
 
-	url := fmt.Sprintf("%s/forecast/start?periods=%d", c.baseURL, periods)
+	// as_of is the date the history runs to, so the ML service counts the
+	// days after the last expense up to it as days without spending.
+	url := fmt.Sprintf("%s/forecast/start?periods=%d&as_of=%s", c.baseURL, periods, asOf.Format("2006-01-02"))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return nil, fmt.Errorf("ml: build request: %w", err)
@@ -212,7 +214,7 @@ func (c *Client) ForecastStatus(jobID string) (*ForecastStatusResponse, error) {
 
 // Forecast calls POST /forecast?periods=N with a 60 s timeout.
 // periods is clamped to [1, 365]; defaults to 30 when zero.
-func (c *Client) Forecast(transactions []Transaction, periods int) (*ForecastResponse, error) {
+func (c *Client) Forecast(transactions []Transaction, periods int, asOf time.Time) (*ForecastResponse, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), forecastTimeout)
 	defer cancel()
 
@@ -228,7 +230,9 @@ func (c *Client) Forecast(transactions []Transaction, periods int) (*ForecastRes
 		return nil, fmt.Errorf("ml: marshal body: %w", err)
 	}
 
-	url := fmt.Sprintf("%s/forecast?periods=%d", c.baseURL, periods)
+	// as_of is the date the history runs to, so the ML service counts the
+	// days after the last expense up to it as days without spending.
+	url := fmt.Sprintf("%s/forecast?periods=%d&as_of=%s", c.baseURL, periods, asOf.Format("2006-01-02"))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return nil, fmt.Errorf("ml: build request: %w", err)

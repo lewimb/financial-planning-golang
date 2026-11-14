@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"sync"
 	"time"
 
@@ -121,14 +122,60 @@ func (uc *MLUseCase) GetAnomaly(userID int, year, month string) (*ml.AnomalyResp
 	return result, nil
 }
 
-// GetForecast fetches the user's transactions and returns a daily spending forecast.
-// periods controls how many days ahead to forecast (1–365, default 30).
+// forecastHistory is the history a forecast learns from. Analysis, anomaly
+// and insights describe a period, so they read only that period; a forecast
+// looks forward, and one month alone is nearly always too little history.
+// So a period here means "as of the end of that period": every transaction
+// up to then, with asOf set to its last day (or today, if that is later
+// than today).
+func (uc *MLUseCase) forecastHistory(userID int, year, month string) ([]ml.Transaction, time.Time, error) {
+	year, month = periodFilter(year, month)
+	today := dateOnly(uc.now())
+
+	all, err := loadMLTransactions(uc.txRepo, userID, "", "")
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if year == "" {
+		return all, today, nil
+	}
+
+	y, err := strconv.Atoi(year)
+	if err != nil {
+		return nil, time.Time{}, invalidInput("year must be a number")
+	}
+	end := time.Date(y+1, time.January, 1, 0, 0, 0, 0, time.UTC)
+	if month != "" {
+		m, err := strconv.Atoi(month)
+		if err != nil || m < 1 || m > 12 {
+			return nil, time.Time{}, invalidInput("month must be 1-12")
+		}
+		end = time.Date(y, time.Month(m)+1, 1, 0, 0, 0, 0, time.UTC)
+	}
+
+	cutoff := end.Format("2006-01-02") // ISO dates compare correctly as strings
+	txs := make([]ml.Transaction, 0, len(all))
+	for _, t := range all {
+		if t.Date < cutoff {
+			txs = append(txs, t)
+		}
+	}
+	asOf := today
+	if last := end.AddDate(0, 0, -1); last.Before(today) {
+		asOf = last
+	}
+	return txs, asOf, nil
+}
+
+// GetForecast returns a daily spending forecast from the user's history up to
+// the given period (see forecastHistory). periods controls how many days ahead
+// to forecast (1–365, default 30).
 func (uc *MLUseCase) GetForecast(userID int, periods int, year, month string) (*ml.ForecastResponse, error) {
-	txs, err := uc.fetchMLTransactions(userID, year, month)
+	txs, asOf, err := uc.forecastHistory(userID, year, month)
 	if err != nil {
 		return nil, err
 	}
-	result, err := uc.client.Forecast(txs, periods)
+	result, err := uc.client.Forecast(txs, periods, asOf)
 	if err != nil {
 		log.Printf("ml: GetForecast userID=%d periods=%d: %v", userID, periods, err)
 		return nil, ErrMLUnavailable
@@ -153,11 +200,11 @@ func (uc *MLUseCase) GetInsights(userID int, year, month string) (*ml.InsightsRe
 // StartForecast submits an async forecast job to the ML service and returns a job ID.
 // Poll GetForecastStatus to retrieve the result.
 func (uc *MLUseCase) StartForecast(userID int, periods int, year, month string) (*ml.ForecastJobResponse, error) {
-	txs, err := uc.fetchMLTransactions(userID, year, month)
+	txs, asOf, err := uc.forecastHistory(userID, year, month)
 	if err != nil {
 		return nil, err
 	}
-	result, err := uc.client.ForecastStart(txs, periods)
+	result, err := uc.client.ForecastStart(txs, periods, asOf)
 	if err != nil {
 		log.Printf("ml: StartForecast userID=%d: %v", userID, err)
 		return nil, ErrMLUnavailable

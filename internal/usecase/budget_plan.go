@@ -352,8 +352,6 @@ func (uc *BudgetPlanUseCase) Suggest(ctx context.Context, userID, planID int) (*
 	}, nil
 }
 
-// narrate is best-effort. If Gemini is unavailable the caller still gets a
-// usable plan, because a demo must not fail on a flaky network.
 // methodDescriptions explain each ML allocation method to Gemini in plain
 // Indonesian. Given the raw code (e.g. STALE_HISTORY), the model can only
 // guess what it means and may describe the plan wrongly.
@@ -374,6 +372,8 @@ func describeMethod(method string) string {
 	return method
 }
 
+// narrate is best-effort. If Gemini is unavailable the caller still gets a
+// usable plan, because a demo must not fail on a flaky network.
 func (uc *BudgetPlanUseCase) narrate(ctx context.Context, items []domain.SuggestedItem, available int64, method string) string {
 	if uc.gemini == nil {
 		return ""

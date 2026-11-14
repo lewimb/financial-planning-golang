@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -94,5 +95,76 @@ func TestForecastJobGoneFromMLServiceIsNotFound(t *testing.T) {
 	uc.rememberJob("job-lost", 1)
 	if _, err := uc.GetForecastStatus(1, "job-lost"); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("want ErrNotFound, got %v", err)
+	}
+}
+
+type datedTxRepo struct {
+	domain.TransactionRepository
+	dates []string
+}
+
+func (f datedTxRepo) GetByUserID(userID, limit, offset int, year, month string) ([]domain.TransactionResponse, int, error) {
+	out := []domain.TransactionResponse{}
+	for _, d := range f.dates {
+		t, _ := time.Parse("2006-01-02", d)
+		out = append(out, domain.TransactionResponse{Date: t, Amount: 1, Type: "EXPENSE", Category: "FOOD"})
+	}
+	return out, len(out), nil
+}
+
+// A forecast for a period learns from all history up to the end of that
+// period, not from that month alone, and tells the ML service the date the
+// history runs to.
+func TestForecastUsesHistoryUpToThePeriodEnd(t *testing.T) {
+	var gotDates []string
+	var gotAsOf string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var txs []ml.Transaction
+		_ = json.NewDecoder(r.Body).Decode(&txs)
+		gotDates = nil
+		for _, tx := range txs {
+			gotDates = append(gotDates, tx.Date)
+		}
+		gotAsOf = r.URL.Query().Get("as_of")
+		w.Write([]byte(`{"predicted_monthly_spending":1,"confidence":0,"trend":"stable","daily_forecast":[],"insufficient_data":true}`))
+	}))
+	defer srv.Close()
+	t.Setenv("ML_SERVICE_URL", srv.URL)
+
+	repo := datedTxRepo{dates: []string{"2026-06-10", "2026-07-31", "2026-08-01", "2026-11-02"}}
+	uc := NewMLUseCase(repo, ml.NewClient())
+	uc.now = func() time.Time { return time.Date(2026, 11, 14, 9, 0, 0, 0, time.Local) }
+
+	tests := []struct {
+		name, year, month string
+		wantDates         string
+		wantAsOf          string
+	}{
+		{"no period: everything, as of today", "", "", "2026-06-10,2026-07-31,2026-08-01,2026-11-02", "2026-11-14"},
+		{"past month: up to its end", "2026", "7", "2026-06-10,2026-07-31", "2026-07-31"},
+		{"current month: up to today", "2026", "11", "2026-06-10,2026-07-31,2026-08-01,2026-11-02", "2026-11-14"},
+		{"month without year: this year", "", "7", "2026-06-10,2026-07-31", "2026-07-31"},
+		{"past year alone: up to its end", "2025", "", "", "2025-12-31"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := uc.GetForecast(7, 30, tt.year, tt.month)
+			if err != nil {
+				t.Fatalf("GetForecast: %v", err)
+			}
+			if got := strings.Join(gotDates, ","); got != tt.wantDates {
+				t.Errorf("sent history %q, want %q", got, tt.wantDates)
+			}
+			if gotAsOf != tt.wantAsOf {
+				t.Errorf("as_of = %q, want %q", gotAsOf, tt.wantAsOf)
+			}
+			if !res.InsufficientData {
+				t.Error("insufficient_data from the ML service was dropped")
+			}
+		})
+	}
+
+	if _, err := uc.GetForecast(7, 30, "2026", "13"); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Errorf("month 13: want ErrInvalidInput, got %v", err)
 	}
 }

@@ -678,8 +678,10 @@ GET /api/auth/v1/ml/forecast?periods=30
 ```
 
 `periods` = days ahead (1–365, default 30).  
+Optional `year`/`month` mean "forecast as of the end of that month", learning from all history up to then; without them the forecast is as of today.  
 `confidence` = 0–1 forecast certainty (0.0 when fewer than 2 data points).  
 `trend` values: `"increasing"` / `"decreasing"` / `"stable"` (>5% change threshold).
+`insufficient_data: true` means there is too little history for a real forecast (under 14 days from the first spending to the as-of date, or under 5 spending days). The numbers are then only a rough projection: show "not enough data yet" instead of them.
 
 > ⚠️ **Timeout:** Forecast can take up to **60 seconds**. Show a persistent loading skeleton (not a toast spinner) and do not retry automatically. Warn the user if they have fewer than 30 days of history.
 
