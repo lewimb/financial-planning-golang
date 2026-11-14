@@ -18,6 +18,13 @@ func NewBudgetPlanHandler(uc *usecase.BudgetPlanUseCase) *BudgetPlanHandler {
 	return &BudgetPlanHandler{uc: uc}
 }
 
+// serverError hides the cause from the client. Use case errors at this point
+// are database or network faults whose text (SQL, driver messages) is not
+// for end users; the use case has already logged them.
+func serverError(c *gin.Context) {
+	c.JSON(500, gin.H{"error": "terjadi kesalahan pada server, coba lagi nanti"})
+}
+
 type createBudgetPlanRequest struct {
 	Year  int `json:"year"`
 	Month int `json:"month"`
@@ -46,7 +53,7 @@ func (h *BudgetPlanHandler) Get(c *gin.Context) {
 			c.JSON(404, gin.H{"error": "rencana belum dibuat"})
 			return
 		}
-		c.JSON(500, gin.H{"error": err.Error()})
+		serverError(c)
 		return
 	}
 	c.JSON(200, gin.H{"data": plan})
@@ -72,7 +79,7 @@ func (h *BudgetPlanHandler) Create(c *gin.Context) {
 		case errors.Is(err, domain.ErrConflict):
 			c.JSON(409, gin.H{"error": "rencana untuk bulan ini sudah ada"})
 		default:
-			c.JSON(500, gin.H{"error": err.Error()})
+			serverError(c)
 		}
 		return
 	}
@@ -94,11 +101,15 @@ func (h *BudgetPlanHandler) ReplaceItems(c *gin.Context) {
 
 	plan, err := h.uc.ReplaceItems(userID, id, req.Items)
 	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
+		switch {
+		case errors.Is(err, domain.ErrNotFound):
 			c.JSON(404, gin.H{"error": "rencana tidak ditemukan"})
-			return
+		case errors.Is(err, domain.ErrInvalidInput):
+			// Validation errors carry a user-facing message.
+			c.JSON(400, gin.H{"error": err.Error()})
+		default:
+			serverError(c)
 		}
-		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(200, gin.H{"data": plan})
@@ -120,8 +131,12 @@ func (h *BudgetPlanHandler) Activate(c *gin.Context) {
 			c.JSON(400, gin.H{"error": "Masih ada dana yang belum dialokasikan."})
 		case errors.Is(err, usecase.ErrOverAllocated):
 			c.JSON(400, gin.H{"error": "Alokasi melebihi dana yang tersedia."})
+		case errors.Is(err, domain.ErrInvalidInput):
+			c.JSON(400, gin.H{"error": err.Error()})
+		case errors.Is(err, domain.ErrConflict):
+			c.JSON(409, gin.H{"error": "Rencana baru saja diubah. Muat ulang lalu simpan kembali."})
 		default:
-			c.JSON(500, gin.H{"error": err.Error()})
+			serverError(c)
 		}
 		return
 	}
@@ -144,7 +159,7 @@ func (h *BudgetPlanHandler) Suggest(c *gin.Context) {
 		case errors.Is(err, usecase.ErrMLUnavailable):
 			c.JSON(503, gin.H{"error": "Usulan AI sedang tidak tersedia. Alokasi manual tetap bisa dipakai."})
 		default:
-			c.JSON(500, gin.H{"error": err.Error()})
+			serverError(c)
 		}
 		return
 	}
