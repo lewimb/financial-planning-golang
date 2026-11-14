@@ -137,3 +137,31 @@ func (uc *GoalUseCase) Contribute(id, userID, amount int) (*domain.GoalResponse,
 	}
 	return uc.repo.GetByID(id, userID)
 }
+
+// AddContribution adds amount to a goal and returns the goal as stored.
+// Unlike Contribute, which sets the total and so lets two clients overwrite
+// each other, concurrent calls add up. Only positive amounts: taking money
+// back out of a goal is a different operation with a different check.
+//
+// Net savings is read before the repository's lock, so an expense booked in
+// that instant is not seen; contributions to goals are what the lock guards.
+func (uc *GoalUseCase) AddContribution(id, userID, amount int) (*domain.GoalResponse, error) {
+	if amount <= 0 {
+		return nil, invalidInput("amount must be greater than 0")
+	}
+	net, err := uc.txRepo.GetNetSavings(userID)
+	if err != nil {
+		log.Printf("goal: AddContribution GetNetSavings userID=%d: %v", userID, err)
+		return nil, err
+	}
+	if err := uc.repo.AddContribution(id, userID, amount, net); err != nil {
+		if errors.Is(err, domain.ErrInsufficientSavings) {
+			return nil, invalidInput("contribution exceeds available savings")
+		}
+		if !errors.Is(err, domain.ErrNotFound) {
+			log.Printf("goal: AddContribution id=%d userID=%d amount=%d: %v", id, userID, amount, err)
+		}
+		return nil, err
+	}
+	return uc.repo.GetByID(id, userID)
+}

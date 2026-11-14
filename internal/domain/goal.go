@@ -1,6 +1,13 @@
 package domain
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// ErrInsufficientSavings means a contribution would commit more to goals
+// than the user's net savings.
+var ErrInsufficientSavings = errors.New("contribution exceeds available savings")
 
 type GoalResponse struct {
 	Id            int       `json:"id"`
@@ -18,6 +25,12 @@ type CreateGoalRequest struct {
 	TargetAmount int       `json:"target_amount"`
 	Description  string    `json:"description"`
 	Deadline     time.Time `json:"deadline"`
+}
+
+// AddContributionRequest is the body of POST /goals/:id/contributions.
+// Amount is added to the goal, not stored as its new total.
+type AddContributionRequest struct {
+	Amount int `json:"amount"`
 }
 
 type GoalContributionRequest struct {
@@ -44,5 +57,11 @@ type GoalRepository interface {
 	Create(userID int, req CreateGoalRequest) (int, error)
 	Update(id, userID int, req CreateGoalRequest) error
 	Delete(id, userID int) error
+	// Contribute sets current_amount to amount. Deprecated: two clients can
+	// overwrite each other's total; use AddContribution.
 	Contribute(id, userID, amount int) error
+	// AddContribution adds amount to current_amount, provided all the user's
+	// goals together stay within netSavings; otherwise ErrInsufficientSavings.
+	// Concurrent calls add up and cannot jointly exceed netSavings.
+	AddContribution(id, userID, amount int, netSavings float64) error
 }

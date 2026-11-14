@@ -121,7 +121,8 @@ chatUC      := usecase.NewChatUseCase(txRepo, budgetRepo, goalRepo)
 | GET | `/api/auth/v1/goals/:id` | JWT | Get goal by ID |
 | PUT | `/api/auth/v1/goals/:id` | JWT | Update goal |
 | DELETE | `/api/auth/v1/goals/:id` | JWT | Hard-delete goal |
-| PATCH | `/api/auth/v1/goals/contribute` | JWT | Set goal current_amount, auto-completes if >= target |
+| POST | `/api/auth/v1/goals/:id/contributions` | JWT | Add `{amount}` to a goal atomically, auto-completes if >= target |
+| PATCH | `/api/auth/v1/goals/contribute` | JWT | Deprecated: sets current_amount (concurrent saves overwrite each other) |
 | GET | `/api/auth/v1/dashboard` | JWT | Aggregated dashboard: income, expense, savings, budget summary, goals |
 | POST | `/api/auth/v1/chat` | JWT | AI chatbot — ask questions about your finances |
 | GET | `/api/auth/v1/budget-plans/:year/:month` | JWT | Get a month's zero-based budget plan with derived totals |
@@ -152,7 +153,7 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 
 - **Budgets** — `period` must be `MONTHLY` or `YEARLY`. `alert_threshold` defaults to 80 (%). Usage endpoint (`GET /budgets/usage`) compares current month spending to the previous month and returns `SAFE` / `WARNING` / `EXCEEDED` based on `alert_threshold`. Update uses `NULLIF` so zero values mean "no change".
 
-- **Goals** — `PATCH /goals/contribute` body: `{"goal_id": N, "contribution": M}`. `contribution` sets `current_amount` directly (not an increment). Use case validates `contribution <= net_savings` by querying the transaction repository. Auto-sets status to `COMPLETED` when `current_amount >= target_amount`. `GoalUseCase` injects `TransactionRepository` to avoid cross-domain SQL.
+- **Goals** — `POST /goals/:id/contributions` body: `{"amount": M}` adds M in SQL (`current_amount = current_amount + $1`), so concurrent contributions add up. The check that all goals together stay within net savings runs inside a transaction that locks the user's goal rows (`FOR UPDATE`, id order). The deprecated `PATCH /goals/contribute` (`{"goal_id", "contribution"}`) sets the total instead. Auto-sets status to `COMPLETED` when `current_amount >= target_amount`. `GoalUseCase` injects `TransactionRepository` to read net savings without cross-domain SQL.
 
 - **Budget Plans (ZBB)** — one plan per user per month (`budget_plans` + `budget_plan_items`). `Activate` rejects a plan unless allocations equal base income + extra income booked that month (`ErrUnbalanced` / `ErrOverAllocated` → 400). Activated plans are copied into the recurring MONTHLY `budgets` rows, which have no month, so **only the current month's plan writes to them**: a plan for a later month stays ACTIVE with `applied_at = NULL` until `ApplyDuePlans` (hourly goroutine started in `main.go`) applies it when that month begins; a past month's plan never writes. Budgets created by a plan carry `budget_plan_id`; hand-made budgets (NULL) get their limit updated but are never deleted by a sync. Categories match case-insensitively. Item amounts are capped at `math.MaxInt32` because `budgets.limit_amount` is INTEGER.
 

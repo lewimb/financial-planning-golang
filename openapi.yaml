@@ -362,8 +362,8 @@ components:
           type: integer
         contribution:
           type: integer
-          description: >
-            Sets current_amount directly (not an increment). Must be > 0 and <= all-time net savings.
+          description: >-
+            Sets current_amount directly (not an increment). Deprecated with PATCH /goals/contribute.
       example:
         goal_id: 1
         contribution: 500000
@@ -1298,6 +1298,17 @@ components:
         chat_context:
           type: string
           description: Profile summary the chatbot prompt uses. Empty if no profile.
+    AddContributionRequest:
+      type: object
+      required:
+        - amount
+      properties:
+        amount:
+          type: integer
+          minimum: 1
+          description: Added to current_amount (not the new total).
+      example:
+        amount: 200000
 
 paths:
   # ── Auth ────────────────────────────────────────────────────────────────────
@@ -2247,7 +2258,7 @@ paths:
       tags: [Goals]
       summary: Set a goal's current_amount
       description: >
-        **Sets** `current_amount` to the supplied `contribution` value — it does not add to the existing amount. Auto-completes the goal when `contribution >= target_amount`. Contribution must not exceed all-time net savings.
+        Deprecated: sets current_amount to the value sent, so two clients (or two quick clicks) overwrite each other. Use `POST /goals/{id}/contributions`, which adds.
       security:
         - bearerAuth: []
       requestBody:
@@ -2284,6 +2295,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+      deprecated: true
 
   /api/auth/v1/goals/{id}:
     get:
@@ -2398,6 +2410,61 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: Goal not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/auth/v1/goals/{id}/contributions:
+    post:
+      tags:
+        - Goals
+      summary: Add a contribution to a goal
+      description: |
+        Adds `amount` to current_amount atomically, so concurrent contributions add up instead of overwriting each other. All goals together may not exceed all-time net savings; the check runs under a lock on the user's goals. Auto-completes the goal when current_amount reaches target_amount.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddContributionRequest'
+      responses:
+        '200':
+          description: The goal after the contribution
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - message
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GoalResponse'
+                  message:
+                    type: string
+                    example: Contribution added
+        '400':
+          description: amount not positive, or more than the savings not yet committed to goals
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Goal not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
           content:
             application/json:
               schema:

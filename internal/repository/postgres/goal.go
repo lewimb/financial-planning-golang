@@ -42,6 +42,9 @@ func (r *goalRepository) GetByID(id, userID int) (*domain.GoalResponse, error) {
 		SELECT id, name, target_amount, current_amount, description, deadline, status, created_at
 		FROM goals WHERE id = $1 AND user_id = $2
 	`, id, userID).Scan(&g.Id, &g.Name, &g.TargetAmount, &g.CurrentAmount, &g.Description, &g.Deadline, &g.Status, &g.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, domain.ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -149,6 +152,64 @@ func (r *goalRepository) Delete(id, userID int) error {
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+// AddContribution increments in SQL rather than writing a total computed by
+// the client, so two contributions can never overwrite each other.
+//
+// The savings check spans all of the user's goals, so it locks all of them
+// (in id order, so concurrent callers cannot deadlock). Without the lock two
+// contributions could each see enough room and together exceed netSavings.
+func (r *goalRepository) AddContribution(id, userID, amount int, netSavings float64) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.Query(`
+		SELECT id, current_amount FROM goals
+		WHERE user_id = $1
+		ORDER BY id
+		FOR UPDATE
+	`, userID)
+	if err != nil {
+		return err
+	}
+	var committed float64
+	found := false
+	for rows.Next() {
+		var goalID, current int
+		if err := rows.Scan(&goalID, &current); err != nil {
+			rows.Close()
+			return err
+		}
+		committed += float64(current)
+		if goalID == id {
+			found = true
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !found {
+		return domain.ErrNotFound
+	}
+	if float64(amount) > netSavings-committed {
+		return domain.ErrInsufficientSavings
+	}
+
+	if _, err := tx.Exec(`
+		UPDATE goals
+		SET current_amount = current_amount + $1,
+		    status = CASE WHEN current_amount + $1 >= target_amount THEN 'COMPLETED' ELSE status END,
+		    updated_at = NOW()
+		WHERE id = $2 AND user_id = $3
+	`, amount, id, userID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *goalRepository) Contribute(id, userID, amount int) error {

@@ -54,6 +54,7 @@ async function api<T>(res: Response): Promise<{ data: T; message?: string; meta?
 | `PUT /budgets/:id` body | camelCase (`limitAmount`, `alertThreshold`) | snake_case (`limit_amount`, `alert_threshold`) |
 | `POST /budgets` | `{ message }` | `{ data: budget, message }` |
 | `POST /goals`, `PUT /goals/:id`, `PATCH /goals/contribute` | `{ message }` | `{ data: goal, message }` |
+| Goal contributions | `PATCH /goals/contribute` with the new total | `POST /goals/:id/contributions` with the amount to add (old route deprecated) |
 | `GET /goals/overview` | `{ message, data }` | `{ data }` |
 | `GET /notifications` | `{ data, unread_count }` | `{ data, meta: { unread_count } }` |
 | `PUT /notifications/preferences`, `POST /notification-settings` | `{ message }` | `{ data: preferences, message }` |
@@ -504,21 +505,26 @@ Permanent (no soft delete for goals). Returns `{ "data": null, "message": "Goal 
 ### Contribute
 
 ```
-PATCH /api/auth/v1/goals/contribute
+POST /api/auth/v1/goals/:id/contributions
 ```
 
 ```json
-// Request — sets current_amount directly (not an increment)
-{ "goal_id": 1, "contribution": 5000000 }
+// Request — the amount to ADD (not the new total)
+{ "amount": 200000 }
 
 // Response 200 — the goal after the contribution (status may now be COMPLETED)
-{ "data": { ...goal... }, "message": "Contribution successful" }
+{ "data": { ...goal... }, "message": "Contribution added" }
+
+// Error 400 — amount <= 0, or more than the savings not yet committed to goals
+{ "error": "contribution exceeds available savings" }
 ```
 
-If `contribution >= target_amount`, goal auto-completes (status → `COMPLETED`).  
-Contribution must not exceed all-time net savings.
+The server adds in one SQL statement, so two tabs or two quick clicks both count. When `current_amount` reaches `target_amount`, the goal auto-completes (status → `COMPLETED`).
+All goals together may not exceed all-time net savings.
 
-> **UI pattern:** Show the current amount and let the user type a new total, OR show a "add Rp X" field and compute `new_total = current_amount + delta` client-side before sending.
+> **UI pattern:** an "add Rp X" field. Send X; never compute `current_amount + X` in the browser.
+
+> **Deprecated:** `PATCH /api/auth/v1/goals/contribute` with `{ "goal_id", "contribution" }` sets the total instead, so concurrent saves overwrite each other. It still works but will be removed.
 
 ---
 
@@ -726,7 +732,7 @@ Responds in the same language the user writes in (Indonesian or English).
 | **Dashboard** | Overview of finances + ML insights | `GET /dashboard`, `GET /ml/analysis`, `GET /ml/anomaly`, `GET /ml/insights` |
 | **Transactions** | List + add income/expense | `GET /transactions`, `POST /transactions`, `PUT /transactions/:id`, `DELETE /transactions/:id` |
 | **Budgets** | Create budgets + view usage | `GET /budgets/usage`, `POST /budgets`, `PUT /budgets/:id`, `DELETE /budgets/:id` |
-| **Goals** | Track savings goals + contribute | `GET /goals`, `POST /goals`, `PUT /goals/:id`, `DELETE /goals/:id`, `PATCH /goals/contribute` |
+| **Goals** | Track savings goals + contribute | `GET /goals`, `POST /goals`, `PUT /goals/:id`, `DELETE /goals/:id`, `POST /goals/:id/contributions` |
 | **Forecast** | Future spending prediction | `GET /ml/forecast` |
 | **Profile Settings** | Edit financial profile + account settings | `GET /financial-profile`, `POST /financial-profile` |
 | **AI Chat** | Ask questions about finances | `POST /chat` |
@@ -786,7 +792,7 @@ All errors return `{ "error": "description" }`, plus `reason` on 503s. This incl
 
 ## 14. Known API Quirks
 
-- **Goal contribution** sets `current_amount` directly — not an increment. To add Rp 200k to an existing Rp 3M goal, send `{ goal_id: 1, contribution: 3200000 }`.
+- **Goal contributions:** use `POST /goals/:id/contributions { amount }`, which adds. The deprecated `PATCH /goals/contribute` sets the total and loses one of two concurrent saves.
 - **`/goals/overview` goals array** is identical to `/goals/milestones`. Avoid both calls — use the overview data for milestones.
 - **Pagination:** `GET /transactions?limit=10&offset=0`. Total pages = `Math.ceil(meta.total / meta.limit)`.
 - **ML timeouts:** forecast up to 60 s (show persistent skeleton); analysis, anomaly, insights up to 10 s (standard loading state). Never auto-retry ML endpoints.

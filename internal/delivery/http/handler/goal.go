@@ -113,6 +113,8 @@ func (h *GoalHandler) Delete(c *gin.Context) {
 	done(c, nil, "Goal deleted successfully")
 }
 
+// Contribute sets a goal's current_amount. Deprecated in favour of
+// AddContribution: two clients sending totals overwrite each other.
 func (h *GoalHandler) Contribute(c *gin.Context) {
 	userID := utils.ClaimId(c)
 	var req domain.GoalContributionRequest
@@ -130,4 +132,26 @@ func (h *GoalHandler) Contribute(c *gin.Context) {
 		return
 	}
 	done(c, goal, "Contribution successful")
+}
+
+// AddContribution adds the amount to the goal. 200, not 201: the response is
+// the updated goal, not a new resource.
+func (h *GoalHandler) AddContribution(c *gin.Context) {
+	userID := utils.ClaimId(c)
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		fail(c, 400, "Invalid goal ID")
+		return
+	}
+	var req domain.AddContributionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, 400, "Invalid input: "+err.Error())
+		return
+	}
+	goal, err := h.uc.AddContribution(id, userID, req.Amount)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	done(c, goal, "Contribution added")
 }

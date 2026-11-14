@@ -79,7 +79,8 @@ func Setup(r *gin.Engine, deps Deps) {
 	api.GET("/goals/:id", gH.GetByID)
 	api.PUT("/goals/:id", gH.Update)
 	api.DELETE("/goals/:id", gH.Delete)
-	api.PATCH("/goals/contribute", gH.Contribute)
+	api.PATCH("/goals/contribute", gH.Contribute) // deprecated: sets the total
+	api.POST("/goals/:id/contributions", gH.AddContribution)
 
 	dH := handler.NewDashboardHandler(deps.DashboardUC)
 	api.GET("/dashboard", dH.Get)
