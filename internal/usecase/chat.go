@@ -118,13 +118,20 @@ func isOverloadedErr(err error) bool {
 
 // --- ChatUseCase ---
 
+// chatModel is the language model behind the chatbot: *GeminiClient in
+// production, a fake in tests.
+type chatModel interface {
+	Call(ctx context.Context, prompt string) (string, error)
+	StreamCall(ctx context.Context, prompt string, onChunk func(string)) error
+}
+
 type ChatUseCase struct {
 	txRepo      domain.TransactionRepository
 	budgetRepo  domain.BudgetRepository
 	goalRepo    domain.GoalRepository
 	logRepo     domain.AiLogRepository
 	profileRepo domain.FinancialProfileRepository
-	gemini      *GeminiClient
+	gemini      chatModel
 	now         func() time.Time
 }
 
@@ -179,14 +186,29 @@ func (uc *ChatUseCase) Ask(ctx context.Context, userID int, message string) (str
 	return reply, nil
 }
 
-// AskStream builds the same prompt as Ask but streams chunks via onChunk.
-// The full reply is not persisted to ai_logs (streaming responses are ephemeral).
+// AskStream builds the same prompt as Ask and passes each chunk to onChunk as
+// it arrives. Once the stream completes it saves the exchange to ai_logs, as
+// Ask does: the chat page rebuilds the conversation from /chat/history, so an
+// unsaved reply would vanish on the next load. A stream that fails or yields
+// no text is not saved, so history never shows a cut-off or blank answer.
 func (uc *ChatUseCase) AskStream(ctx context.Context, userID int, message string, onChunk func(string)) error {
 	prompt := uc.buildPrompt(userID, message)
 
-	if err := uc.gemini.StreamCall(ctx, prompt, onChunk); err != nil {
+	var reply strings.Builder
+	err := uc.gemini.StreamCall(ctx, prompt, func(chunk string) {
+		reply.WriteString(chunk)
+		onChunk(chunk)
+	})
+	if err != nil {
 		log.Printf("gemini: stream failed for user %d: %v", userID, err)
 		return err
+	}
+	if reply.Len() == 0 {
+		return nil
+	}
+
+	if saveErr := uc.logRepo.Save(userID, message, reply.String()); saveErr != nil {
+		log.Printf("ai_logs: failed to save chat log for user %d: %v", userID, saveErr)
 	}
 	return nil
 }

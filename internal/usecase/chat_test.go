@@ -1,13 +1,104 @@
 package usecase
 
 import (
+	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/financial-planning/internal/domain"
 )
+
+// fakeChatModel streams its chunks, then returns err.
+type fakeChatModel struct {
+	chunks []string
+	err    error
+}
+
+func (f *fakeChatModel) Call(ctx context.Context, prompt string) (string, error) {
+	return strings.Join(f.chunks, ""), f.err
+}
+
+func (f *fakeChatModel) StreamCall(ctx context.Context, prompt string, onChunk func(string)) error {
+	for _, c := range f.chunks {
+		onChunk(c)
+	}
+	return f.err
+}
+
+type savedChat struct {
+	userID             int
+	question, response string
+}
+
+type fakeChatLogs struct {
+	saved []savedChat
+}
+
+func (f *fakeChatLogs) Save(userID int, question, response string) error {
+	f.saved = append(f.saved, savedChat{userID, question, response})
+	return nil
+}
+func (f *fakeChatLogs) GetByUserID(userID int) ([]domain.AiLog, error) { return nil, nil }
+func (f *fakeChatLogs) DeleteByUserID(userID int) error                { return nil }
+
+func newStreamingChatUC(model *fakeChatModel, logs *fakeChatLogs) *ChatUseCase {
+	uc := newChatUC(&fakeChatTx{}, &fakeChatBudgets{}, &fakeChatGoals{}, nil)
+	uc.gemini = model
+	uc.logRepo = logs
+	return uc
+}
+
+// The AI coach sends every message through /chat/stream and rebuilds the
+// conversation from /chat/history on load. A streamed reply that is not
+// saved disappears the next time the page opens.
+func TestAskStreamSavesTheCompletedReply(t *testing.T) {
+	logs := &fakeChatLogs{}
+	uc := newStreamingChatUC(&fakeChatModel{chunks: []string{"Pengeluaran terbesar ", "kamu adalah ", "Food."}}, logs)
+
+	var streamed []string
+	err := uc.AskStream(context.Background(), 7, "Apa pengeluaran terbesar saya?", func(c string) {
+		streamed = append(streamed, c)
+	})
+	if err != nil {
+		t.Fatalf("AskStream: %v", err)
+	}
+
+	wantSaved := []savedChat{{7, "Apa pengeluaran terbesar saya?", "Pengeluaran terbesar kamu adalah Food."}}
+	if !reflect.DeepEqual(logs.saved, wantSaved) {
+		t.Errorf("saved %+v, want %+v", logs.saved, wantSaved)
+	}
+	wantStreamed := []string{"Pengeluaran terbesar ", "kamu adalah ", "Food."}
+	if !reflect.DeepEqual(streamed, wantStreamed) {
+		t.Errorf("client got chunks %q, want each chunk as it arrives %q", streamed, wantStreamed)
+	}
+}
+
+// Ask saves nothing when Gemini fails, and history must not show a
+// half-written or blank answer as if it were complete.
+func TestAskStreamSavesNothingWithoutACompleteReply(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		model   *fakeChatModel
+		wantErr error
+	}{
+		{"stream fails after a partial reply", &fakeChatModel{chunks: []string{"Pengeluaran "}, err: ErrChatOverloaded}, ErrChatOverloaded},
+		{"stream ends without any text", &fakeChatModel{}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := &fakeChatLogs{}
+			err := newStreamingChatUC(tc.model, logs).AskStream(context.Background(), 7, "hi", func(string) {})
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("err = %v, want %v", err, tc.wantErr)
+			}
+			if len(logs.saved) != 0 {
+				t.Errorf("saved %+v, want nothing", logs.saved)
+			}
+		})
+	}
+}
 
 type fakeChatTx struct {
 	domain.TransactionRepository
