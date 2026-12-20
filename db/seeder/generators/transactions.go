@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math/rand"
 	"time"
+
+	"github.com/financial-planning/internal/usecase"
 )
 
 // TX is one generated transaction record.
@@ -15,6 +17,11 @@ type TX struct {
 	Description        string
 	IsRecurring        bool
 	RecurrenceInterval string
+	// NextOccurrence is the template's next due date; nil on plain rows.
+	NextOccurrence *time.Time
+
+	// series groups the rows of one repeating item (the salary, one bill).
+	series string
 }
 
 // UserNames for logging, aligned with factories.Users.
@@ -119,6 +126,7 @@ func Generate(userIndex int) []TX {
 			Description:        fmt.Sprintf("Gaji bulan %s %d", monthStart.Month().String(), monthStart.Year()),
 			IsRecurring:        true,
 			RecurrenceInterval: "MONTHLY",
+			series:             "Gaji",
 		})
 
 		// INCOME — freelance for Siti (1) and Dewi (3)
@@ -202,7 +210,7 @@ func Generate(userIndex int) []TX {
 		}
 	}
 
-	return result
+	return keepLatestTemplates(result, now)
 }
 
 // budiDailyExpense produces one day of expenses for Budi (userIndex 0) whose
@@ -274,7 +282,37 @@ func fromTemplate(rng *rand.Rand, tpl txTemplate, d time.Time) TX {
 		Description:        tpl.description,
 		IsRecurring:        tpl.isRecurring,
 		RecurrenceInterval: tpl.interval,
+		series:             tpl.description,
 	}
+}
+
+// keepLatestTemplates leaves the recurring flag on the latest row of each
+// series only and gives that template the due date the app itself would.
+// The recurring job books every template it finds, so a flag on every
+// month's salary or bill would book one copy per month of history.
+func keepLatestTemplates(txs []TX, today time.Time) []TX {
+	latest := map[string]int{}
+	for i, tx := range txs {
+		if !tx.IsRecurring {
+			continue
+		}
+		if j, ok := latest[tx.series]; !ok || !txs[j].Date.After(tx.Date) {
+			latest[tx.series] = i
+		}
+	}
+	for i := range txs {
+		if !txs[i].IsRecurring {
+			continue
+		}
+		if latest[txs[i].series] != i {
+			txs[i].IsRecurring = false
+			txs[i].RecurrenceInterval = ""
+			continue
+		}
+		due := usecase.FirstDue(txs[i].Date, txs[i].RecurrenceInterval, today)
+		txs[i].NextOccurrence = &due
+	}
+	return txs
 }
 
 func date(year int, month time.Month, day int) time.Time {

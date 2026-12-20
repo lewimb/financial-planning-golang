@@ -24,9 +24,9 @@ func SeedTransactions(s goseeder.Seeder) {
 				recInterval = tx.RecurrenceInterval
 			}
 			if _, err := s.DB.Exec(
-				`INSERT INTO transactions (user_id, amount, category, type, date, description, is_recurring, recurrence_interval)
-				 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-				uid, tx.Amount, tx.Category, tx.Type, tx.Date, tx.Description, tx.IsRecurring, recInterval,
+				`INSERT INTO transactions (user_id, amount, category, type, date, description, is_recurring, recurrence_interval, next_occurrence)
+				 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+				uid, tx.Amount, tx.Category, tx.Type, tx.Date, tx.Description, tx.IsRecurring, recInterval, tx.NextOccurrence,
 			); err != nil {
 				log.Fatalf("seed transactions: user %d: %v", uid, err)
 			}

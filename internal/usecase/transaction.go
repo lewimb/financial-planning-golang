@@ -31,11 +31,16 @@ func (uc *TransactionUseCase) today() time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
-// firstDue is the first occurrence a recurring transaction books itself:
-// the first one after both its own date and today. Nothing is booked
-// retroactively, so a back-dated recurring transaction starts from now.
+// FirstDue is the first occurrence a recurring transaction dated `date`
+// books itself: the first one after both its own date and today. Nothing is
+// booked retroactively, so a back-dated recurring transaction starts from
+// now. Exported so the seeder schedules its templates by the same rule.
+func FirstDue(date time.Time, interval string, today time.Time) time.Time {
+	return nextOccurrence(date, interval, laterOf(dateOnly(date), dateOnly(today)))
+}
+
 func (uc *TransactionUseCase) firstDue(date time.Time, interval string) time.Time {
-	return nextOccurrence(date, interval, laterOf(dateOnly(date), uc.today()))
+	return FirstDue(date, interval, uc.today())
 }
 
 // scheduleChange decides next_occurrence for an update, resolving omitted
