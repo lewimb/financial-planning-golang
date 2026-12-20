@@ -157,11 +157,15 @@ func budgetRoutes(repo *fakeBudgetRepo) func(r *gin.Engine) {
 		r.GET("/budgets/:id", h.GetByID)
 		r.POST("/budgets", h.Create)
 		r.PUT("/budgets/:id", h.Update)
+		r.DELETE("/budgets/:id", h.Delete)
 	}
 }
 
 func TestBudgetHandlerSpeaksTheEnvelope(t *testing.T) {
-	repo := &fakeBudgetRepo{budgets: []domain.Budget{{ID: 1, UserID: 8, Category: "Makanan"}}}
+	repo := &fakeBudgetRepo{budgets: []domain.Budget{
+		{ID: 1, UserID: 8, Category: "Makanan"},
+		{ID: 2, UserID: 7, Category: "Transport"}, // the caller's own, hand-made
+	}}
 
 	// Empty usage is [], not null.
 	status, got := call(t, "GET", "/budgets/usage?year=2026", "", budgetRoutes(repo))
@@ -196,7 +200,9 @@ func TestBudgetHandlerSpeaksTheEnvelope(t *testing.T) {
 	}
 
 	// A database failure is a generic 500, not a 400 echoing the driver.
-	status, got = call(t, "PUT", "/budgets/1", `{"limit_amount":1}`, budgetRoutes(repo))
+	// (Budget 2 is the caller's: Update now reads the budget first, and
+	// another user's budget is a 404 before the database is written.)
+	status, got = call(t, "PUT", "/budgets/2", `{"limit_amount":1}`, budgetRoutes(repo))
 	if status != 500 || got["error"] != "internal server error" {
 		t.Errorf("update failure: %d %v", status, got)
 	}

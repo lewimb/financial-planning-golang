@@ -103,13 +103,21 @@ func (f *fakePlanRepo) Apply(planID int) error {
 }
 
 type fakeTxRepo struct {
-	domain.TransactionRepository // embedded: only GetIncomeByPeriod is exercised
+	domain.TransactionRepository // embedded: only the methods below are exercised
 	income                       float64
 	incomeErr                    error
+	breakdown                    []domain.CategoryBreakdownItem
+	breakdownMonth               int
+	breakdownYear                int
 }
 
 func (f *fakeTxRepo) GetIncomeByPeriod(userID, year, month int) (float64, error) {
 	return f.income, f.incomeErr
+}
+
+func (f *fakeTxRepo) GetCategoryBreakdownDetailed(userID, month, year int) ([]domain.CategoryBreakdownItem, error) {
+	f.breakdownMonth, f.breakdownYear = month, year
+	return f.breakdown, nil
 }
 
 type fakeProfileRepo struct {
@@ -453,6 +461,39 @@ func TestGetComputesDerivedFields(t *testing.T) {
 	}
 	if got.IsBalanced {
 		t.Error("IsBalanced should be false")
+	}
+}
+
+// Savings and debt are tracked on the plan page as targets, so each item
+// carries what was spent in its category during the plan's month.
+func TestGetReportsSpentPerItem(t *testing.T) {
+	planRepo := &fakePlanRepo{
+		plan: activePlan(3_000_000),
+		items: []domain.BudgetPlanItem{
+			{Category: "Tabungan", Kind: "SAVINGS", Amount: 2_000_000},
+			{Category: "Makanan", Kind: "NEEDS", Amount: 600_000},
+			{Category: "Cicilan", Kind: "DEBT", Amount: 400_000},
+		},
+	}
+	txRepo := &fakeTxRepo{breakdown: []domain.CategoryBreakdownItem{
+		{Category: "Tabungan", Total: 1_800_000},
+		{Category: "makanan", Total: 400_000.4}, // other case; rounds to whole rupiah
+		{Category: "Hiburan", Total: 90_000},    // not in the plan
+	}}
+	uc := newUC(planRepo, txRepo, &fakeProfileRepo{})
+
+	got, err := uc.Get(7, 2026, 8)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := map[string]int64{"Tabungan": 1_800_000, "Makanan": 400_000, "Cicilan": 0}
+	for _, it := range got.Items {
+		if it.Spent != want[it.Category] {
+			t.Errorf("%s spent = %d, want %d", it.Category, it.Spent, want[it.Category])
+		}
+	}
+	if txRepo.breakdownMonth != 8 || txRepo.breakdownYear != 2026 {
+		t.Errorf("breakdown asked for %d-%d, want the plan's month 2026-8", txRepo.breakdownYear, txRepo.breakdownMonth)
 	}
 }
 

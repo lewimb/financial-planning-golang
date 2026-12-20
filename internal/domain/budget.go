@@ -4,15 +4,18 @@ import "time"
 
 // Budget is the single shape every budget endpoint returns.
 type Budget struct {
-	ID             int       `json:"id"`
-	UserID         int       `json:"user_id"`
-	Category       string    `json:"category"`
-	Period         string    `json:"period"`
-	Month          *int      `json:"month"`
-	Year           *int      `json:"year"`
-	LimitAmount    int       `json:"limit_amount"`
-	AlertThreshold int       `json:"alert_threshold"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID             int    `json:"id"`
+	UserID         int    `json:"user_id"`
+	Category       string `json:"category"`
+	Period         string `json:"period"`
+	Month          *int   `json:"month"`
+	Year           *int   `json:"year"`
+	LimitAmount    int    `json:"limit_amount"`
+	AlertThreshold int    `json:"alert_threshold"`
+	// BudgetPlanID is the plan that owns this budget's amount, or nil for a
+	// hand-made one. A plan-owned budget is changed through the plan.
+	BudgetPlanID *int      `json:"budget_plan_id"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type UpdateBudgetRequest struct {
@@ -34,6 +37,7 @@ type BudgetUsage struct {
 	BudgetID       int     `json:"budget_id"`
 	Category       string  `json:"category"`
 	Period         string  `json:"period"`
+	BudgetPlanID   *int    `json:"budget_plan_id"`
 	Limit          int64   `json:"limit"`
 	AlertThreshold int     `json:"alert_threshold"`
 	Used           int64   `json:"used"`

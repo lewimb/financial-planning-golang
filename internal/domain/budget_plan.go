@@ -26,6 +26,9 @@ type BudgetPlanItem struct {
 	Amount   int64   `json:"amount"`
 	Note     *string `json:"note"`
 	Source   string  `json:"source"`
+	// Spent is the category's EXPENSE total in the plan's month. Read-only,
+	// filled in responses: SAVINGS and DEBT items show it as progress.
+	Spent int64 `json:"spent"`
 }
 
 // BudgetPlanItemInput is one bucket as supplied by the client.

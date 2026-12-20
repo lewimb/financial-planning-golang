@@ -105,6 +105,21 @@ func (uc *BudgetPlanUseCase) buildResponse(plan *domain.BudgetPlan) (*domain.Bud
 	}
 	available := plan.BaseIncome + extra
 
+	// What each category has had spent in the plan's month. SAVINGS and DEBT
+	// are targets the plan page tracks itself, since they never become
+	// budgets. Matched case-insensitively, like budgets match transactions.
+	spending, err := uc.txRepo.GetCategoryBreakdownDetailed(plan.UserID, plan.Month, plan.Year)
+	if err != nil {
+		return nil, fmt.Errorf("budget plan: spending for %d-%02d: %w", plan.Year, plan.Month, err)
+	}
+	for i := range items {
+		for _, s := range spending {
+			if strings.EqualFold(s.Category, items[i].Category) {
+				items[i].Spent += int64(math.Round(s.Total))
+			}
+		}
+	}
+
 	return &domain.BudgetPlanResponse{
 		ID:             plan.ID,
 		Month:          plan.Month,

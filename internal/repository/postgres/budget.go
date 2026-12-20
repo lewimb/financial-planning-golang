@@ -17,7 +17,7 @@ func NewBudgetRepository(db *sql.DB) domain.BudgetRepository {
 }
 
 func (r *budgetRepository) GetAll(userID int, category, month, year string) ([]domain.Budget, error) {
-	query := `SELECT id, user_id, category, period, month, year, limit_amount, alert_threshold, created_at FROM budgets WHERE user_id = $1 AND deleted_at IS NULL`
+	query := `SELECT ` + budgetColumns + ` FROM budgets WHERE user_id = $1 AND deleted_at IS NULL`
 	args := []interface{}{userID}
 	idx := 2
 
@@ -49,7 +49,7 @@ func (r *budgetRepository) GetAll(userID int, category, month, year string) ([]d
 	result := []domain.Budget{}
 	for rows.Next() {
 		var b domain.Budget
-		if err := rows.Scan(&b.ID, &b.UserID, &b.Category, &b.Period, &b.Month, &b.Year, &b.LimitAmount, &b.AlertThreshold, &b.CreatedAt); err != nil {
+		if err := rows.Scan(&b.ID, &b.UserID, &b.Category, &b.Period, &b.Month, &b.Year, &b.LimitAmount, &b.AlertThreshold, &b.BudgetPlanID, &b.CreatedAt); err != nil {
 			return nil, err
 		}
 		result = append(result, b)
@@ -57,11 +57,11 @@ func (r *budgetRepository) GetAll(userID int, category, month, year string) ([]d
 	return result, rows.Err()
 }
 
-const budgetColumns = `id, user_id, category, period, month, year, limit_amount, alert_threshold, created_at`
+const budgetColumns = `id, user_id, category, period, month, year, limit_amount, alert_threshold, budget_plan_id, created_at`
 
 func scanBudget(row *sql.Row) (*domain.Budget, error) {
 	var b domain.Budget
-	err := row.Scan(&b.ID, &b.UserID, &b.Category, &b.Period, &b.Month, &b.Year, &b.LimitAmount, &b.AlertThreshold, &b.CreatedAt)
+	err := row.Scan(&b.ID, &b.UserID, &b.Category, &b.Period, &b.Month, &b.Year, &b.LimitAmount, &b.AlertThreshold, &b.BudgetPlanID, &b.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, domain.ErrNotFound
 	}
@@ -88,7 +88,7 @@ func (r *budgetRepository) GetUsage(userID, month, year int) ([]domain.BudgetUsa
 
 	rows, err := r.db.Query(`
 		SELECT
-			b.id, b.category, b.period, b.limit_amount, b.alert_threshold,
+			b.id, b.category, b.period, b.limit_amount, b.alert_threshold, b.budget_plan_id,
 			COALESCE(SUM(CASE
 				WHEN (
 					(b.period = 'MONTHLY' AND EXTRACT(MONTH FROM t.date) = $2 AND EXTRACT(YEAR FROM t.date) = $3)
@@ -110,7 +110,7 @@ func (r *budgetRepository) GetUsage(userID, month, year int) ([]domain.BudgetUsa
 		WHERE b.user_id = $1
 		AND b.deleted_at IS NULL
 		AND (b.period = 'MONTHLY' OR (b.period = 'YEARLY' AND b.year = $3))
-		GROUP BY b.id, b.category, b.period, b.limit_amount, b.alert_threshold
+		GROUP BY b.id, b.category, b.period, b.limit_amount, b.alert_threshold, b.budget_plan_id
 		ORDER BY b.created_at DESC
 	`, userID, month, year, prevMonth, prevYear)
 	if err != nil {
@@ -122,7 +122,7 @@ func (r *budgetRepository) GetUsage(userID, month, year int) ([]domain.BudgetUsa
 	for rows.Next() {
 		var b domain.BudgetUsage
 		var prevUsed int64
-		if err := rows.Scan(&b.BudgetID, &b.Category, &b.Period, &b.Limit, &b.AlertThreshold, &b.Used, &prevUsed); err != nil {
+		if err := rows.Scan(&b.BudgetID, &b.Category, &b.Period, &b.Limit, &b.AlertThreshold, &b.BudgetPlanID, &b.Used, &prevUsed); err != nil {
 			return nil, err
 		}
 

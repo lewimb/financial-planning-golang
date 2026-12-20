@@ -288,6 +288,10 @@ components:
         period:
           type: string
           enum: [MONTHLY, YEARLY]
+        budget_plan_id:
+          type: integer
+          nullable: true
+          description: The plan that owns this budget's amount, or null for a hand-made budget. A plan-owned budget's amount and category can only be changed through the plan; its alert threshold stays editable.
         limit:
           type: integer
         alert_threshold:
@@ -1144,6 +1148,10 @@ components:
           type: integer
         alert_threshold:
           type: integer
+        budget_plan_id:
+          type: integer
+          nullable: true
+          description: The plan that owns this budget's amount, or null for a hand-made budget. A plan-owned budget's amount and category can only be changed through the plan; its alert threshold stays editable.
         created_at:
           type: string
           format: date-time
@@ -1207,6 +1215,11 @@ components:
           enum:
             - MANUAL
             - AI
+        spent:
+          type: integer
+          format: int64
+          readOnly: true
+          description: The category's EXPENSE total in the plan's month (case-insensitive match). SAVINGS and DEBT items show it as progress toward their target.
     BudgetPlanResponse:
       type: object
       description: Derived totals are computed per request, never stored.
@@ -1922,7 +1935,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Another budget already uses that category
+          description: >
+            Another budget already uses that category, or the budget is owned by a budget plan
+            and the request changes its amount or category (`reason: plan_managed`). Resending the
+            current amount and category is not a change.
           content:
             application/json:
               schema:
@@ -1954,6 +1970,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: Budget not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The budget is owned by a budget plan (`reason: plan_managed`); remove its category from the plan instead.
           content:
             application/json:
               schema:
@@ -2141,7 +2163,7 @@ paths:
           required: true
           schema:
             type: integer
-      description: Refused unless allocated equals base_income + extra_income. Writes the items to budgets only for the current month; a later month is applied when it starts (applied_at stays null until then).
+      description: Refused unless allocated equals base_income + extra_income. Writes the NEEDS and WANTS items to MONTHLY budgets only for the current month; a later month is applied when it starts (applied_at stays null until then). SAVINGS and DEBT items are targets and never become budgets. A hand-made MONTHLY budget whose category the plan lists becomes plan-owned (budget_plan_id set); plan-owned budgets the plan no longer lists are removed.
       responses:
         '200':
           description: Plan activated

@@ -244,11 +244,17 @@ func (r *budgetPlanRepository) Apply(planID int) error {
 // MONTHLY budgets have no month (000022), so they can only ever hold one
 // month's allocation; callers must only pass the plan for the current month.
 //
-// Ownership: budget_plan_id marks rows that some plan created. Hand-made
-// budgets (NULL) get their limit updated but are never claimed or deleted.
-// Plan-made rows are re-stamped with this plan's id, and any plan-made row
-// this plan no longer lists is soft-deleted, whichever plan created it — the
-// budgets reflect the latest applied plan, not the union of all of them.
+// Only NEEDS and WANTS items become budgets. SAVINGS and DEBT are targets to
+// reach, and a budget is a ceiling: saving more than planned would show as
+// EXCEEDED and cost health-score points.
+//
+// Ownership: budget_plan_id marks rows a plan owns. The plan owns the monthly
+// amount of every category it lists, so a hand-made budget for one of them is
+// claimed (stamped with this plan's id) and from then on is changed through
+// the plan, never on its own. Any plan-owned row this plan no longer lists is
+// soft-deleted, whichever plan claimed it — the budgets reflect the latest
+// applied plan, not the union of all of them. Hand-made budgets for other
+// categories are never touched.
 //
 // Categories are matched case-insensitively, the same way GetUsage joins
 // budgets to transactions, so 'makanan' and 'Makanan' are one budget.
@@ -260,12 +266,15 @@ func syncToBudgets(tx *sql.Tx, plan *domain.BudgetPlan) error {
 
 	categories := make([]string, 0, len(items))
 	for _, it := range items {
+		if it.Kind != "NEEDS" && it.Kind != "WANTS" {
+			continue
+		}
 		categories = append(categories, it.Category)
 
 		res, err := tx.Exec(`
 			UPDATE budgets
 			SET limit_amount = $1,
-			    budget_plan_id = CASE WHEN budget_plan_id IS NULL THEN NULL ELSE $4::int END,
+			    budget_plan_id = $4,
 			    updated_at = now()
 			WHERE user_id = $2
 			  AND LOWER(category) = LOWER($3)

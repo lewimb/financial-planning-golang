@@ -3,6 +3,7 @@ package usecase
 import (
 	"errors"
 	"log"
+	"strings"
 
 	"github.com/financial-planning/internal/domain"
 )
@@ -10,6 +11,11 @@ import (
 type BudgetUseCase struct {
 	repo domain.BudgetRepository
 }
+
+// ErrPlanManaged refuses a change to a budget a plan owns: its amount and
+// category come from the plan, and a direct edit would be overwritten by the
+// next sync. The handler answers it with 409 and reason "plan_managed".
+var ErrPlanManaged = errors.New("budget is managed by a budget plan")
 
 func NewBudgetUseCase(repo domain.BudgetRepository) *BudgetUseCase {
 	return &BudgetUseCase{repo: repo}
@@ -74,7 +80,25 @@ func (uc *BudgetUseCase) Create(userID int, req domain.CreateBudgetRequest) (*do
 	return b, nil
 }
 
+// Update refuses a new amount or category on a plan-owned budget. The edit
+// form sends every field, so resending the current values is not a change:
+// only the alert threshold, which no sync writes, stays editable there.
 func (uc *BudgetUseCase) Update(userID, id, limitAmount, alertThreshold int, category string) (*domain.Budget, error) {
+	current, err := uc.repo.GetByID(userID, id)
+	if err != nil {
+		if !errors.Is(err, domain.ErrNotFound) {
+			log.Printf("budget: Update GetByID userID=%d id=%d: %v", userID, id, err)
+		}
+		return nil, err
+	}
+	if current.BudgetPlanID != nil {
+		newAmount := limitAmount != 0 && limitAmount != current.LimitAmount
+		newCategory := category != "" && !strings.EqualFold(category, current.Category)
+		if newAmount || newCategory {
+			return nil, ErrPlanManaged
+		}
+	}
+
 	resp, err := uc.repo.Update(userID, id, limitAmount, alertThreshold, category)
 	if err != nil {
 		log.Printf("budget: Update userID=%d id=%d: %v", userID, id, err)
@@ -82,7 +106,20 @@ func (uc *BudgetUseCase) Update(userID, id, limitAmount, alertThreshold int, cat
 	return resp, err
 }
 
+// Delete refuses a plan-owned budget: the next sync would bring it back.
+// Removing its category from the plan is what removes it.
 func (uc *BudgetUseCase) Delete(userID, id int) error {
+	current, err := uc.repo.GetByID(userID, id)
+	if err != nil {
+		if !errors.Is(err, domain.ErrNotFound) {
+			log.Printf("budget: Delete GetByID userID=%d id=%d: %v", userID, id, err)
+		}
+		return err
+	}
+	if current.BudgetPlanID != nil {
+		return ErrPlanManaged
+	}
+
 	if err := uc.repo.Delete(userID, id); err != nil {
 		log.Printf("budget: Delete userID=%d id=%d: %v", userID, id, err)
 		return err

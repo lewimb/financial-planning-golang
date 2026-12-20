@@ -151,8 +151,10 @@ func TestIntegrationPlanLifecycleAcrossMonths(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("after aug: want 3 budgets (no case-duplicate), got %v", got)
 	}
-	if got["makanan"].limit != 1000 || got["makanan"].planID.Valid {
-		t.Errorf("hand-made 'makanan' should take the limit but stay unowned, got %+v", got["makanan"])
+	// The plan owns monthly amounts for its categories, so a hand-made budget
+	// it lists becomes plan-owned (2026-11-30 spec).
+	if got["makanan"].limit != 1000 || got["makanan"].planID.Int64 != int64(aug.ID) {
+		t.Errorf("hand-made 'makanan' should take the limit and be claimed by aug, got %+v", got["makanan"])
 	}
 	if got["Hiburan"].limit != 500 || got["Hiburan"].planID.Int64 != int64(aug.ID) {
 		t.Errorf("Hiburan = %+v, want 500 owned by aug", got["Hiburan"])
@@ -246,6 +248,120 @@ func TestIntegrationPlanLifecycleAcrossMonths(t *testing.T) {
 	}
 	if got := liveBudgets(t, db, user); got["makanan"].limit != 2300 {
 		t.Errorf("past plan rolled budgets back: %v", got)
+	}
+}
+
+func kindItem(category, kind string, amount int64) domain.BudgetPlanItemInput {
+	return domain.BudgetPlanItemInput{Category: category, Kind: kind, Amount: amount, Source: "MANUAL"}
+}
+
+// Savings and debt are targets to reach, not ceilings: a cap on them would
+// call saving more than planned "EXCEEDED".
+func TestIntegrationSyncSkipsSavingsAndDebt(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewBudgetPlanRepository(db)
+	user := createTestUser(t, db)
+	handMadeBudget(t, db, user, "Tabungan", 777)
+
+	plan := mustPlan(t, repo, user, 2026, 8, []domain.BudgetPlanItemInput{
+		kindItem("Makanan", "NEEDS", 1000),
+		kindItem("Tabungan", "SAVINGS", 500),
+		kindItem("Cicilan", "DEBT", 300),
+	})
+	if err := repo.Activate(plan.ID, plan.UpdatedAt, true); err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+
+	got := liveBudgets(t, db, user)
+	if len(got) != 2 {
+		t.Fatalf("want budgets for Makanan and the hand-made Tabungan only, got %v", got)
+	}
+	if got["Makanan"].limit != 1000 || got["Makanan"].planID.Int64 != int64(plan.ID) {
+		t.Errorf("Makanan = %+v, want 1000 owned by the plan", got["Makanan"])
+	}
+	if got["Tabungan"].limit != 777 || got["Tabungan"].planID.Valid {
+		t.Errorf("hand-made Tabungan must be left alone, got %+v", got["Tabungan"])
+	}
+}
+
+func TestIntegrationSyncClaimsHandMadeBudget(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewBudgetPlanRepository(db)
+	user := createTestUser(t, db)
+	handMadeBudget(t, db, user, "Makanan", 1000)
+	var budgetID int
+	if err := db.QueryRow(`SELECT id FROM budgets WHERE user_id = $1`, user).Scan(&budgetID); err != nil {
+		t.Fatalf("find budget: %v", err)
+	}
+
+	plan := mustPlan(t, repo, user, 2026, 8, []domain.BudgetPlanItemInput{kindItem("makanan", "WANTS", 1500)})
+	if err := repo.Activate(plan.ID, plan.UpdatedAt, true); err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+
+	var limit int64
+	var owner sql.NullInt64
+	var deleted sql.NullTime
+	if err := db.QueryRow(
+		`SELECT limit_amount, budget_plan_id, deleted_at FROM budgets WHERE id = $1`, budgetID,
+	).Scan(&limit, &owner, &deleted); err != nil {
+		t.Fatalf("reload budget: %v", err)
+	}
+	if limit != 1500 || owner.Int64 != int64(plan.ID) || deleted.Valid {
+		t.Errorf("same row should hold 1500, owned by plan %d, live; got limit=%d owner=%v deleted=%v",
+			plan.ID, limit, owner, deleted)
+	}
+}
+
+// The Budgets page needs to know which budgets the plan owns.
+func TestIntegrationBudgetsReportPlanOwner(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewBudgetPlanRepository(db)
+	budgets := NewBudgetRepository(db)
+	user := createTestUser(t, db)
+	handMadeBudget(t, db, user, "Listrik", 400)
+
+	plan := mustPlan(t, repo, user, 2026, 8, []domain.BudgetPlanItemInput{kindItem("Makanan", "NEEDS", 1000)})
+	if err := repo.Activate(plan.ID, plan.UpdatedAt, true); err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+
+	owner := func(p *int) string {
+		if p == nil {
+			return "none"
+		}
+		return fmt.Sprint(*p)
+	}
+	want := map[string]string{"Makanan": fmt.Sprint(plan.ID), "Listrik": "none"}
+
+	all, err := budgets.GetAll(user, "", "", "")
+	if err != nil {
+		t.Fatalf("GetAll: %v", err)
+	}
+	for _, b := range all {
+		if got := owner(b.BudgetPlanID); got != want[b.Category] {
+			t.Errorf("GetAll %s: owner %s, want %s", b.Category, got, want[b.Category])
+		}
+		one, err := budgets.GetByID(user, b.ID)
+		if err != nil {
+			t.Fatalf("GetByID: %v", err)
+		}
+		if got := owner(one.BudgetPlanID); got != want[b.Category] {
+			t.Errorf("GetByID %s: owner %s, want %s", b.Category, got, want[b.Category])
+		}
+	}
+
+	usage, err := budgets.GetUsage(user, 8, 2026)
+	if err != nil {
+		t.Fatalf("GetUsage: %v", err)
+	}
+	if len(usage) != 2 {
+		t.Fatalf("usage = %v, want 2 budgets", usage)
+	}
+	for _, u := range usage {
+		if got := owner(u.BudgetPlanID); got != want[u.Category] {
+			t.Errorf("GetUsage %s: owner %s, want %s", u.Category, got, want[u.Category])
+		}
 	}
 }
 

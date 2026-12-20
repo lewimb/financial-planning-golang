@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"errors"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -103,7 +105,7 @@ func (h *BudgetHandler) Update(c *gin.Context) {
 	}
 	budget, err := h.uc.Update(userID, id, req.LimitAmount, req.AlertThreshold, req.Category)
 	if err != nil {
-		respondError(c, err)
+		respondBudgetError(c, err)
 		return
 	}
 	done(c, budget, "Budget updated successfully")
@@ -117,8 +119,20 @@ func (h *BudgetHandler) Delete(c *gin.Context) {
 		return
 	}
 	if err := h.uc.Delete(userID, id); err != nil {
-		respondError(c, err)
+		respondBudgetError(c, err)
 		return
 	}
 	done(c, nil, "Budget deleted successfully")
+}
+
+// planManagedMessage is shown on the Budgets page when a write is refused.
+const planManagedMessage = "This budget follows your budget plan. Change or remove it on the Budget Plan page."
+
+// respondBudgetError adds the plan-ownership refusal to respondError.
+func respondBudgetError(c *gin.Context, err error) {
+	if errors.Is(err, usecase.ErrPlanManaged) {
+		failWithReason(c, http.StatusConflict, planManagedMessage, "plan_managed")
+		return
+	}
+	respondError(c, err)
 }
