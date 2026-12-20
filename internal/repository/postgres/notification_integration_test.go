@@ -1,6 +1,9 @@
 package postgres
 
 import (
+	"context"
+	"database/sql"
+	"sync"
 	"testing"
 	"time"
 
@@ -68,16 +71,92 @@ func TestIntegrationUsersByPreferenceUseDefaults(t *testing.T) {
 		t.Error("an unknown preference must be refused")
 	}
 
-	// ExistsSince honours its window.
-	entity := "goal"
-	id := 42
-	if err := repo.Create(noPrefs, domain.NotifGoalDeadline, "t", "m", &entity, &id); err != nil {
+}
+
+// countNotifications counts the user's notifications of one type and entity.
+func countNotifications(t *testing.T, db *sql.DB, userID int, notifType string, entityID int) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(`
+		SELECT COUNT(*) FROM notifications WHERE user_id = $1 AND type = $2 AND entity_id = $3`,
+		userID, notifType, entityID,
+	).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := repo.ExistsSince(noPrefs, domain.NotifGoalDeadline, 42, time.Now().Add(-time.Hour)); !ok {
-		t.Error("ExistsSince missed a notification inside the window")
+	return n
+}
+
+func TestIntegrationCreateIfNoneSinceHonoursItsWindow(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewNotificationRepository(db)
+	user := createTestUser(t, db)
+
+	created, err := repo.CreateIfNoneSince(user, domain.NotifGoalDeadline, "goal", 42, time.Now().Add(-time.Hour), "t", "m")
+	if err != nil || !created {
+		t.Fatalf("first notification: created=%v err=%v, want created", created, err)
 	}
-	if ok, _ := repo.ExistsSince(noPrefs, domain.NotifGoalDeadline, 42, time.Now().Add(time.Hour)); ok {
-		t.Error("ExistsSince counted a notification outside the window")
+	created, err = repo.CreateIfNoneSince(user, domain.NotifGoalDeadline, "goal", 42, time.Now().Add(-time.Hour), "t", "m")
+	if err != nil || created {
+		t.Errorf("repeat inside the window: created=%v err=%v, want skipped", created, err)
+	}
+	// A window that starts after the first one was sent does not see it.
+	created, err = repo.CreateIfNoneSince(user, domain.NotifGoalDeadline, "goal", 42, time.Now().Add(time.Hour), "t", "m")
+	if err != nil || !created {
+		t.Errorf("repeat outside the window: created=%v err=%v, want created", created, err)
+	}
+	if n := countNotifications(t, db, user, domain.NotifGoalDeadline, 42); n != 2 {
+		t.Errorf("stored %d notifications, want 2", n)
+	}
+}
+
+// Two transactions saved at once each start a budget alert check. Both must
+// not see "nothing sent yet" and send the same alert twice.
+func TestIntegrationConcurrentNotificationsAreSentOnce(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewNotificationRepository(db)
+	user := createTestUser(t, db)
+
+	const n, rounds = 20, 5
+	// Open the connections up front: dialing them one by one would space
+	// the callers out and hide the race.
+	db.SetMaxIdleConns(n)
+	conns := make([]*sql.Conn, n)
+	for i := range conns {
+		c, err := db.Conn(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns[i] = c
+	}
+	for _, c := range conns {
+		c.Close()
+	}
+
+	for budget := 1; budget <= rounds; budget++ {
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		sent := 0
+		for range n {
+			wg.Go(func() {
+				<-start
+				created, err := repo.CreateIfNoneSince(user, domain.NotifBudgetExceeded, "budget", budget,
+					time.Now().Add(-24*time.Hour), "Budget exceeded: Makanan", "m")
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					t.Errorf("CreateIfNoneSince: %v", err)
+				}
+				if created {
+					sent++
+				}
+			})
+		}
+		close(start)
+		wg.Wait()
+
+		if stored := countNotifications(t, db, user, domain.NotifBudgetExceeded, budget); sent != 1 || stored != 1 {
+			t.Errorf("budget %d: reported %d sent, stored %d; want exactly 1", budget, sent, stored)
+		}
 	}
 }

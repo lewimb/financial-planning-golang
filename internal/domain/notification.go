@@ -47,9 +47,11 @@ type NotificationRepository interface {
 	GetUnreadCount(userID int) (int, error)
 	GetPreferences(userID int) (*NotificationPreferences, error)
 	UpsertPreferences(userID int, prefs NotificationPreferences) error
-	ExistsRecent(userID int, notifType string, entityID int) (bool, error)
-	// ExistsSince is ExistsRecent with an explicit window.
-	ExistsSince(userID int, notifType string, entityID int, since time.Time) (bool, error)
+	// CreateIfNoneSince creates a notification unless the user already got
+	// one of this type for this entity after since, and reports whether it
+	// did. Checking and creating is one atomic step: callers racing on the
+	// same notification send it once.
+	CreateIfNoneSince(userID int, notifType, entityType string, entityID int, since time.Time, title, message string) (bool, error)
 	// ListUsersWithPreference returns live users who have pref turned on,
 	// counting users with no saved preferences at the defaults
 	// GetPreferences reports. pref is one of the Pref* constants.

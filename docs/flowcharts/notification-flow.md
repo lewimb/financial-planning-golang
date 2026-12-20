@@ -18,11 +18,17 @@ flowchart TD
     G -- SAFE --> F
     G -- WARNING --> H[notifType = BUDGET_WARNING]
     G -- EXCEEDED --> I[notifType = BUDGET_EXCEEDED]
-    H & I --> J{ExistsRecent in last 24h?}
-    J -- yes --> F
-    J -- no --> K[NotificationRepo.Create]
-    K --> F
+    H & I --> J[NotificationRepo.CreateIfNoneSince 24h ago]
+    J --> K[BEGIN; advisory lock on user, type, budget]
+    K --> L{Sent in last 24h?}
+    L -- yes --> M[ROLLBACK]
+    L -- no --> N[INSERT notification; COMMIT]
+    M & N --> F
 ```
+
+Two transactions saved at once start two `CheckBudgetAlerts` goroutines. The
+advisory lock makes the second wait for the first to commit, so its check sees
+the first alert and it sends nothing.
 
 ---
 

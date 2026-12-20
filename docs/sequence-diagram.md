@@ -425,10 +425,12 @@ sequenceDiagram
         BR->>DB: complex JOIN
         DB-->>BR: []BudgetUsage
         loop for each EXCEEDED/WARNING budget
-            NUC->>NR: ExistsRecent(userID, type, budgetID)
-            alt no recent notification
-                NUC->>NR: Create(userID, type, title, message, entity)
-                NR->>DB: INSERT INTO notifications
+            NUC->>NR: CreateIfNoneSince(userID, type, budget, budgetID, now-24h, title, message)
+            NR->>DB: BEGIN; pg_advisory_xact_lock(user, type, budgetID)
+            alt none sent in last 24h
+                NR->>DB: INSERT INTO notifications; COMMIT
+            else already sent
+                NR->>DB: ROLLBACK
             end
         end
     end

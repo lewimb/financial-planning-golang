@@ -143,16 +143,52 @@ func (r *notificationRepository) UpsertPreferences(userID int, prefs domain.Noti
 	return err
 }
 
-func (r *notificationRepository) ExistsSince(userID int, notifType string, entityID int, since time.Time) (bool, error) {
+// CreateIfNoneSince creates a notification unless the user already got one
+// of this type for this entity after since, and reports whether it did.
+//
+// Checking and then inserting in separate statements lets two callers (two
+// transactions saved at once, each running budget alerts) both see nothing
+// and both send. So both run in one transaction holding an advisory lock on
+// (user, type, entity): a second caller waits for the first to commit, and
+// its check then sees the first one's row. A unique index cannot do this,
+// because the windows roll.
+func (r *notificationRepository) CreateIfNoneSince(userID int, notifType, entityType string, entityID int, since time.Time, title, message string) (bool, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`
+		SELECT pg_advisory_xact_lock(hashtextextended(format('notification:%s:%s:%s', $1::int, $2::text, $3::int), 0))`,
+		userID, notifType, entityID,
+	); err != nil {
+		return false, err
+	}
 	var exists bool
-	err := r.db.QueryRow(`
+	if err := tx.QueryRow(`
 		SELECT EXISTS(
 			SELECT 1 FROM notifications
 			WHERE user_id = $1 AND type = $2 AND entity_id = $3 AND created_at > $4
 		)`,
 		userID, notifType, entityID, since,
-	).Scan(&exists)
-	return exists, err
+	).Scan(&exists); err != nil {
+		return false, err
+	}
+	if exists {
+		return false, nil
+	}
+	if _, err := tx.Exec(`
+		INSERT INTO notifications (user_id, type, title, message, entity_type, entity_id)
+		VALUES ($1, $2, $3, $4, $5, $6)`,
+		userID, notifType, title, message, entityType, entityID,
+	); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // prefColumns maps each selectable preference to its SQL, with the same
@@ -187,19 +223,4 @@ func (r *notificationRepository) ListUsersWithPreference(pref string) ([]int, er
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
-}
-
-func (r *notificationRepository) ExistsRecent(userID int, notifType string, entityID int) (bool, error) {
-	var exists bool
-	err := r.db.QueryRow(`
-		SELECT EXISTS(
-			SELECT 1 FROM notifications
-			WHERE user_id = $1
-			  AND type = $2
-			  AND entity_id = $3
-			  AND created_at > NOW() - INTERVAL '24 hours'
-		)`,
-		userID, notifType, entityID,
-	).Scan(&exists)
-	return exists, err
 }

@@ -11,33 +11,41 @@ import (
 )
 
 type sentNotif struct {
-	userID   int
-	typ      string
-	entityID int
-	title    string
-	message  string
+	userID     int
+	typ        string
+	entityType string
+	entityID   int
+	title      string
+	message    string
 }
 
 // fakeNotifRepo dedupes the way the database does: by user, type and
-// entity among notifications already "sent".
+// entity among notifications already "sent". It has no separate "exists"
+// check, so a use case can only send through the atomic CreateIfNoneSince.
 type fakeNotifRepo struct {
 	domain.NotificationRepository
 	sent  []sentNotif
+	since []time.Time // the window each send asked for
 	users map[string][]int
+	prefs *domain.NotificationPreferences
 }
 
-func (f *fakeNotifRepo) Create(userID int, typ, title, message string, entityType *string, entityID *int) error {
-	f.sent = append(f.sent, sentNotif{userID, typ, *entityID, title, message})
-	return nil
-}
-
-func (f *fakeNotifRepo) ExistsSince(userID int, typ string, entityID int, since time.Time) (bool, error) {
+func (f *fakeNotifRepo) CreateIfNoneSince(userID int, typ, entityType string, entityID int, since time.Time, title, message string) (bool, error) {
+	f.since = append(f.since, since)
 	for _, n := range f.sent {
 		if n.userID == userID && n.typ == typ && n.entityID == entityID {
-			return true, nil
+			return false, nil
 		}
 	}
-	return false, nil
+	f.sent = append(f.sent, sentNotif{userID: userID, typ: typ, entityType: entityType, entityID: entityID, title: title, message: message})
+	return true, nil
+}
+
+func (f *fakeNotifRepo) GetPreferences(userID int) (*domain.NotificationPreferences, error) {
+	if f.prefs == nil {
+		return &domain.NotificationPreferences{BudgetAlerts: true}, nil
+	}
+	return f.prefs, nil
 }
 
 func (f *fakeNotifRepo) ListUsersWithPreference(pref string) ([]int, error) {
@@ -92,6 +100,48 @@ func notifUC(at string, repo *fakeNotifRepo, goals *fakeGoals, tx *fakeSummaryRe
 	t, _ := time.ParseInLocation("2006-01-02 15:04", at, time.Local)
 	uc.now = func() time.Time { return t }
 	return uc
+}
+
+func TestBudgetAlertsSendEachBreachedBudgetOnceADay(t *testing.T) {
+	repo := &fakeNotifRepo{}
+	uc := notifUC("2026-11-14 09:00", repo, nil, nil, nil)
+	uc.budgetRepo = &fakeChatBudgets{usage: []domain.BudgetUsage{
+		{BudgetID: 1, Category: "Makanan", Percentage: 120, Status: "EXCEEDED"},
+		{BudgetID: 2, Category: "Transport", Percentage: 85, Status: "WARNING"},
+		{BudgetID: 3, Category: "Hiburan", Percentage: 10, Status: "SAFE"},
+	}}
+
+	uc.CheckBudgetAlerts(5)
+	uc.CheckBudgetAlerts(5) // a second transaction the same day sends nothing new
+
+	if len(repo.sent) != 2 {
+		t.Fatalf("sent %d alerts, want 2 (Makanan and Transport): %+v", len(repo.sent), repo.sent)
+	}
+	if n := repo.sent[0]; n.userID != 5 || n.typ != domain.NotifBudgetExceeded || n.entityType != "budget" ||
+		n.entityID != 1 || n.title != "Budget exceeded: Makanan" {
+		t.Errorf("exceeded alert = %+v", n)
+	}
+	if n := repo.sent[1]; n.typ != domain.NotifBudgetWarning || n.entityID != 2 || n.title != "Budget warning: Transport" {
+		t.Errorf("warning alert = %+v", n)
+	}
+	wantSince := uc.now().Add(-24 * time.Hour)
+	for _, s := range repo.since {
+		if !s.Equal(wantSince) {
+			t.Errorf("deduplicated since %v, want the last 24 hours (%v)", s, wantSince)
+		}
+	}
+}
+
+func TestBudgetAlertsRespectTheUsersPreference(t *testing.T) {
+	repo := &fakeNotifRepo{prefs: &domain.NotificationPreferences{BudgetAlerts: false}}
+	uc := notifUC("2026-11-14 09:00", repo, nil, nil, nil)
+	uc.budgetRepo = &fakeChatBudgets{usage: []domain.BudgetUsage{
+		{BudgetID: 1, Category: "Makanan", Percentage: 120, Status: "EXCEEDED"},
+	}}
+	uc.CheckBudgetAlerts(5)
+	if len(repo.sent) != 0 {
+		t.Errorf("sent %+v to a user who turned budget alerts off", repo.sent)
+	}
 }
 
 func TestGoalDeadlineRemindsOncePerGoalInTheLastWeek(t *testing.T) {

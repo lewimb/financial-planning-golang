@@ -158,7 +158,7 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 - Raw SQL only (no ORM). PostgreSQL placeholders are `$1`, `$2`, etc.
 - Soft deletes via `deleted_at` timestamp on `users`, `transactions`, `budgets`. Goals use hard deletes.
 - All queries filter `WHERE deleted_at IS NULL` for soft-deleted entities.
-- No SQL transactions by default — multi-step operations execute queries independently. Exception: the budget plan repository (`ReplaceItems`, `Activate`, `Apply`) uses `db.Begin()`, because a ZBB item set and its sync to `budgets` are only valid as a whole.
+- No SQL transactions by default — multi-step operations execute queries independently. Exception: the budget plan repository (`ReplaceItems`, `Activate`, `Apply`) uses `db.Begin()`, because a ZBB item set and its sync to `budgets` are only valid as a whole; and `notificationRepository.CreateIfNoneSince`, whose dedupe check and insert must not interleave.
 
 ## Domain Notes
 
@@ -166,7 +166,7 @@ CORS origin is configured via `CORS_ORIGIN` env var (defaults to `http://localho
 
 - **Recurring transactions** — a transaction with `is_recurring` is a template; `TransactionUseCase.RunRecurringLoop` (hourly, started in `main.go`) books each occurrence as a plain transaction on its due date with `recurring_parent_id` set, then runs budget alerts for that user. `next_occurrence` (migration 000027) is the template's next due date. Occurrences count from the template's date with month-end clamping (`usecase/recurrence.go`; the migration's SQL backfill uses the same rule). The first one booked is the first after both the template's date and today: no retroactive booking. `BookOccurrences` re-checks the template under `FOR UPDATE`, so concurrent runs book once. Editing the date or schedule recomputes `next_occurrence`; other edits keep it (`NextOccurrenceChange`).
 
-- **Notifications** — budget alerts run after each transaction write. `NotificationUseCase.RunScheduledChecks` runs once a day for users who opted in (`ListUsersWithPreference`, same defaults as `GetPreferences`): `GOAL_DEADLINE` (unfinished goal due within 7 days), `ANOMALY` (ML-flagged medium/high day in the last week; skipped if ML is down), `WEEKLY_SUMMARY` (last Monday–Sunday). All in-app; each deduplicates with `ExistsSince`, so reruns are safe. `push_enabled` is stored but unused: there is no push delivery.
+- **Notifications** — budget alerts run after each transaction write. `NotificationUseCase.RunScheduledChecks` runs once a day for users who opted in (`ListUsersWithPreference`, same defaults as `GetPreferences`): `GOAL_DEADLINE` (unfinished goal due within 7 days), `ANOMALY` (ML-flagged medium/high day in the last week; skipped if ML is down), `WEEKLY_SUMMARY` (last Monday–Sunday). All in-app; budget alerts included, each sends through `CreateIfNoneSince` (budget alerts: once per budget per 24 h), so reruns are safe. It checks and inserts in one transaction under a `pg_advisory_xact_lock` on (user, type, entity): concurrent alert goroutines from two transaction writes send once. `push_enabled` is stored but unused: there is no push delivery.
 
 - **Budgets** — `period` must be `MONTHLY` or `YEARLY`. `alert_threshold` defaults to 80 (%). Usage endpoint (`GET /budgets/usage`, `year`/`month` default to now) compares current month spending to the previous month and returns `SAFE` / `WARNING` / `EXCEEDED` based on `alert_threshold`. Update uses `NULLIF` so zero values mean "no change".
 

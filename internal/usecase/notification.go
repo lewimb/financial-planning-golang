@@ -97,11 +97,15 @@ func (uc *NotificationUseCase) UpdatePreferences(userID int, prefs domain.Notifi
 	return uc.GetPreferences(userID)
 }
 
+// budgetAlertWindow is how long a budget alert silences a repeat of itself.
+const budgetAlertWindow = 24 * time.Hour
+
 // CheckBudgetAlerts inspects current month budget usage and creates
-// BUDGET_WARNING or BUDGET_EXCEEDED notifications for thresholds breached.
-// Called after transaction mutations.
+// BUDGET_WARNING or BUDGET_EXCEEDED notifications for thresholds breached,
+// once per budget per budgetAlertWindow. Called after transaction mutations,
+// often from concurrent goroutines: notify keeps them from sending twice.
 func (uc *NotificationUseCase) CheckBudgetAlerts(userID int) {
-	now := time.Now()
+	now := uc.now()
 	prefs, err := uc.repo.GetPreferences(userID)
 	if err != nil {
 		log.Printf("notification: CheckBudgetAlerts GetPreferences userID=%d: %v", userID, err)
@@ -128,13 +132,6 @@ func (uc *NotificationUseCase) CheckBudgetAlerts(userID int) {
 			continue
 		}
 
-		exists, err := uc.repo.ExistsRecent(userID, notifType, u.BudgetID)
-		if err != nil || exists {
-			continue
-		}
-
-		entityType := "budget"
-		entityID := u.BudgetID
 		var title, message string
 		if notifType == "BUDGET_EXCEEDED" {
 			title = fmt.Sprintf("Budget exceeded: %s", u.Category)
@@ -143,7 +140,7 @@ func (uc *NotificationUseCase) CheckBudgetAlerts(userID int) {
 			title = fmt.Sprintf("Budget warning: %s", u.Category)
 			message = fmt.Sprintf("Your %s budget is at %.0f%% — approaching the limit.", u.Category, u.Percentage)
 		}
-		_ = uc.repo.Create(userID, notifType, title, message, &entityType, &entityID)
+		uc.notify(userID, notifType, "budget", u.BudgetID, now.Add(-budgetAlertWindow), title, message)
 	}
 }
 
@@ -171,17 +168,11 @@ func (uc *NotificationUseCase) today() time.Time {
 
 // notify creates a notification unless one with the same type and entity
 // was created since `since`, which is what makes every check safe to rerun.
+// The check and the insert are one atomic step in the repository, so checks
+// running at the same time cannot both send.
 func (uc *NotificationUseCase) notify(userID int, notifType string, entityType string, entityID int, since time.Time, title, message string) {
-	exists, err := uc.repo.ExistsSince(userID, notifType, entityID, since)
-	if err != nil {
-		log.Printf("notification: ExistsSince userID=%d type=%s: %v", userID, notifType, err)
-		return
-	}
-	if exists {
-		return
-	}
-	if err := uc.repo.Create(userID, notifType, title, message, &entityType, &entityID); err != nil {
-		log.Printf("notification: Create userID=%d type=%s: %v", userID, notifType, err)
+	if _, err := uc.repo.CreateIfNoneSince(userID, notifType, entityType, entityID, since, title, message); err != nil {
+		log.Printf("notification: CreateIfNoneSince userID=%d type=%s: %v", userID, notifType, err)
 	}
 }
 
