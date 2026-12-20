@@ -360,8 +360,8 @@ var methodDescriptions = map[string]string{
 	"HISTORICAL_PROPHET":    "rata-rata pengeluaran per pos selama tiga bulan penuh terakhir, disesuaikan dengan tren pengeluaran bila datanya cukup",
 	"CURRENT_MONTH_TO_DATE": "pengeluaran bulan ini sejauh ini, karena tidak ada transaksi dalam tiga bulan penuh terakhir; angkanya belum mencakup sisa bulan ini",
 	"STALE_HISTORY":         "rata-rata pengeluaran dari bulan-bulan terakhir yang masih tercatat, karena tidak ada transaksi dalam tiga bulan terakhir maupun bulan ini; datanya sudah lama sehingga bisa kurang mencerminkan kebiasaan sekarang",
-	"COLD_START_503020":     "pembagian awal 50/30/20 untuk kebutuhan, keinginan, dan tabungan, karena belum ada riwayat pengeluaran",
-	"INCOME_BELOW_NEEDS":    "riwayat pengeluaran, tetapi pemasukan tidak cukup bahkan untuk kebutuhan pokok, sehingga pos keinginan dan utang dipangkas habis lalu pos kebutuhan ikut dikurangi",
+	"COLD_START_503020":     "pembagian awal 50/30/20 untuk kebutuhan, keinginan, dan tabungan, karena belum ada riwayat pengeluaran; kebutuhan pokok minimal sebesar biaya tetap di profil pengguna, dan sisanya dibagi 30:20",
+	"INCOME_BELOW_NEEDS":    "riwayat pengeluaran dan biaya tetap di profil pengguna, tetapi pemasukan tidak cukup bahkan untuk kebutuhan pokok, sehingga pos keinginan dan utang dipangkas habis lalu pos kebutuhan ikut dikurangi",
 }
 
 // describeMethod falls back to the raw code for a method added on the ML
